@@ -1,5 +1,5 @@
 import 'package:syzygy_foundation_flutter/syzygy_foundation_flutter.dart';
-import 'package:syzygy_services_flutter/syzygy_services_flutter.dart';
+import 'package:syzygy_services_flutter/testing.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -24,8 +24,10 @@ void main() {
       final provider =
           ConsoleAnalyticsProvider(logger: (msg) => captured.add(msg));
 
-      provider.identify(
-          'test@example.com', {'email': 'test@example.com', 'plan': 'pro'});
+      provider.identify('test@example.com', const {
+        'email': AnalyticsValue.string('test@example.com'),
+        'plan': AnalyticsValue.string('pro'),
+      });
 
       final output = captured.join();
       expect(output, isNot(contains('test@example.com')),
@@ -33,6 +35,27 @@ void main() {
       expect(output, contains('<redacted>'),
           reason: 'Redaction sentinel must appear in log output');
     });
+  });
+
+  test('nested properties and URLs are redacted in console output', () {
+    final captured = <String>[];
+    ConsoleAnalyticsProvider(logger: captured.add).track(AnalyticsEvent(
+      name: 'e',
+      properties: const {
+        'ctx': AnalyticsValue.object({
+          'Access_Token': AnalyticsValue.string('s1'),
+          'list': AnalyticsValue.list([
+            AnalyticsValue.object({'e-mail': AnalyticsValue.string('s2')}),
+          ]),
+        }),
+        'link': AnalyticsValue.string('app://x?token=s3&page=4'),
+      },
+    ));
+    final output = captured.join();
+    for (final secret in ['s1', 's2', 's3']) {
+      expect(output, isNot(contains(secret)));
+    }
+    expect(output, contains('page=4'));
   });
 
   late InMemoryAnalyticsProvider analytics;
@@ -50,8 +73,9 @@ void main() {
     });
 
     test('identify stores user properties', () {
-      analytics.identify('user1', {'plan': 'pro'});
-      expect(analytics.userProperties('user1'), {'plan': 'pro'});
+      const traits = {'plan': AnalyticsValue.string('pro')};
+      analytics.identify('user1', traits);
+      expect(analytics.userProperties('user1'), traits);
     });
 
     test('trackScreen adds to screenViews and events', () {
@@ -62,7 +86,7 @@ void main() {
 
     test('reset clears events, properties and screen views', () {
       analytics.track(AnalyticsEvent(name: 'x'));
-      analytics.identify('u', {'k': 'v'});
+      analytics.identify('u', const {'k': AnalyticsValue.string('v')});
       analytics.trackScreen('S');
       analytics.reset();
       expect(analytics.events, isEmpty);
@@ -79,14 +103,14 @@ void main() {
     test('session_id is injected into every tracked event properties', () {
       analytics.track(AnalyticsEvent(name: 'purchase'));
       final event = analytics.events.first;
-      expect(event.properties['session_id'], analytics.sessionId);
+      expect(event.properties['session_id']?.value, analytics.sessionId);
     });
 
     test('session_id matches sessionId across multiple events', () {
       analytics.track(AnalyticsEvent(name: 'ev1'));
       analytics.track(AnalyticsEvent(name: 'ev2'));
       for (final e in analytics.events) {
-        expect(e.properties['session_id'], analytics.sessionId);
+        expect(e.properties['session_id']?.value, analytics.sessionId);
       }
     });
 
@@ -101,9 +125,9 @@ void main() {
       final oldId = analytics.sessionId;
       analytics.reset();
       analytics.track(AnalyticsEvent(name: 'after'));
-      expect(analytics.events.first.properties['session_id'], isNot(oldId));
-      expect(
-          analytics.events.first.properties['session_id'], analytics.sessionId);
+      final id = analytics.events.first.properties['session_id']?.value;
+      expect(id, isNot(oldId));
+      expect(id, analytics.sessionId);
     });
   });
 }

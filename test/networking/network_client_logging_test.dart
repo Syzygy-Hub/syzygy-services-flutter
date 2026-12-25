@@ -1,9 +1,8 @@
-import 'dart:async';
-import 'dart:io';
-
 import 'package:syzygy_foundation_flutter/syzygy_foundation_flutter.dart';
 import 'package:syzygy_services_flutter/syzygy_services_flutter.dart';
 import 'package:test/test.dart';
+
+import '../helpers/fake_http_client.dart';
 
 // ---------------------------------------------------------------------------
 // Minimal recording logger
@@ -17,126 +16,6 @@ class _RecordingLogger extends LoggerProtocol {
 }
 
 // ---------------------------------------------------------------------------
-// Fake HttpClient stack (mirrors network_client_test.dart helpers)
-// ---------------------------------------------------------------------------
-
-class _FakeHeaders implements HttpHeaders {
-  final _map = <String, List<String>>{};
-  @override
-  void forEach(void Function(String name, List<String> values) action) =>
-      _map.forEach(action);
-  @override
-  void set(String name, Object value, {bool preserveHeaderCase = false}) =>
-      _map[name] = ['$value'];
-  @override
-  void add(String name, Object value, {bool preserveHeaderCase = false}) =>
-      _map.putIfAbsent(name, () => []).add('$value');
-  @override
-  List<String>? operator [](String name) => _map[name];
-  @override
-  String? value(String name) => _map[name]?.first;
-  @override
-  void clear() => _map.clear();
-  @override
-  void remove(String name, Object value) {}
-  @override
-  void removeAll(String name) => _map.remove(name);
-  @override
-  bool get chunkedTransferEncoding => false;
-  @override
-  set chunkedTransferEncoding(bool v) {}
-  @override
-  int get contentLength => -1;
-  @override
-  set contentLength(int v) {}
-  @override
-  ContentType? get contentType => null;
-  @override
-  set contentType(ContentType? v) {}
-  @override
-  DateTime? get date => null;
-  @override
-  set date(DateTime? v) {}
-  @override
-  DateTime? get expires => null;
-  @override
-  set expires(DateTime? v) {}
-  @override
-  String? get host => null;
-  @override
-  set host(String? v) {}
-  @override
-  DateTime? get ifModifiedSince => null;
-  @override
-  set ifModifiedSince(DateTime? v) {}
-  @override
-  bool get persistentConnection => true;
-  @override
-  set persistentConnection(bool v) {}
-  @override
-  int? get port => null;
-  @override
-  set port(int? v) {}
-  @override
-  dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
-}
-
-class _FakeResponse extends Stream<List<int>> implements HttpClientResponse {
-  final int _status;
-  final List<int> _body;
-  final _FakeHeaders _hdrs = _FakeHeaders();
-  _FakeResponse(this._status, this._body);
-  @override
-  int get statusCode => _status;
-  @override
-  HttpHeaders get headers => _hdrs;
-  @override
-  StreamSubscription<List<int>> listen(
-    void Function(List<int>)? onData, {
-    Function? onError,
-    void Function()? onDone,
-    bool? cancelOnError,
-  }) =>
-      Stream.fromIterable([_body]).listen(onData,
-          onError: onError, onDone: onDone, cancelOnError: cancelOnError);
-  @override
-  dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
-}
-
-class _FakeRequest implements HttpClientRequest {
-  final _FakeResponse _response;
-  final _FakeHeaders _hdrs = _FakeHeaders();
-  _FakeRequest(this._response);
-  @override
-  HttpHeaders get headers => _hdrs;
-  @override
-  void add(List<int> data) {}
-  @override
-  void write(Object? obj) {}
-  @override
-  Future<HttpClientResponse> close() async => _response;
-  @override
-  dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
-}
-
-class _FakeHttpClient implements HttpClient {
-  final int statusCode;
-  final List<int> body;
-  _FakeHttpClient({this.statusCode = 200, this.body = const []});
-  @override
-  Future<HttpClientRequest> openUrl(String method, Uri url) async =>
-      _FakeRequest(_FakeResponse(statusCode, body));
-  @override
-  set connectionTimeout(Duration? v) {}
-  @override
-  Duration? get connectionTimeout => null;
-  @override
-  void close({bool force = false}) {}
-  @override
-  dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
-}
-
-// ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
 
@@ -145,8 +24,8 @@ void main() {
     test('null logger produces no overhead — no entries logged on success',
         () async {
       final client = HttpNetworkClient(
-        client: _FakeHttpClient(statusCode: 200, body: [65]),
-        maxRetries: 1,
+        client: FakeHttpClient(statusCode: 200, body: [65]),
+        maxRetries: 0,
         // logger is null by default
       );
       await client.execute(const NetworkRequest(
@@ -158,8 +37,8 @@ void main() {
         () async {
       final logger = _RecordingLogger();
       final client = HttpNetworkClient(
-        client: _FakeHttpClient(statusCode: 200, body: [1, 2, 3]),
-        maxRetries: 1,
+        client: FakeHttpClient(statusCode: 200, body: [1, 2, 3]),
+        maxRetries: 0,
         logger: logger,
       );
       await client.execute(const NetworkRequest(
@@ -182,8 +61,8 @@ void main() {
     test('Authorization header is excluded from request log', () async {
       final logger = _RecordingLogger();
       final client = HttpNetworkClient(
-        client: _FakeHttpClient(statusCode: 200, body: []),
-        maxRetries: 1,
+        client: FakeHttpClient(statusCode: 200, body: []),
+        maxRetries: 0,
         logger: logger,
       );
       await client.execute(const NetworkRequest(
@@ -206,8 +85,8 @@ void main() {
     test('logger receives error entry on server error (5xx)', () async {
       final logger = _RecordingLogger();
       final client = HttpNetworkClient(
-        client: _FakeHttpClient(statusCode: 500, body: []),
-        maxRetries: 1,
+        client: FakeHttpClient(statusCode: 500, body: []),
+        maxRetries: 0,
         logger: logger,
       );
 
@@ -225,8 +104,8 @@ void main() {
     test('lowercase authorization header value is redacted from log', () async {
       final logger = _RecordingLogger();
       final client = HttpNetworkClient(
-        client: _FakeHttpClient(statusCode: 200, body: []),
-        maxRetries: 1,
+        client: FakeHttpClient(statusCode: 200, body: []),
+        maxRetries: 0,
         logger: logger,
       );
       await client.execute(const NetworkRequest(
@@ -242,8 +121,8 @@ void main() {
     test('cookie header value is redacted from log', () async {
       final logger = _RecordingLogger();
       final client = HttpNetworkClient(
-        client: _FakeHttpClient(statusCode: 200, body: []),
-        maxRetries: 1,
+        client: FakeHttpClient(statusCode: 200, body: []),
+        maxRetries: 0,
         logger: logger,
       );
       await client.execute(const NetworkRequest(
@@ -259,8 +138,8 @@ void main() {
     test('x-api-key header value is redacted from log', () async {
       final logger = _RecordingLogger();
       final client = HttpNetworkClient(
-        client: _FakeHttpClient(statusCode: 200, body: []),
-        maxRetries: 1,
+        client: FakeHttpClient(statusCode: 200, body: []),
+        maxRetries: 0,
         logger: logger,
       );
       await client.execute(const NetworkRequest(
@@ -276,8 +155,8 @@ void main() {
     test('X-Custom-Header value is NOT redacted from log', () async {
       final logger = _RecordingLogger();
       final client = HttpNetworkClient(
-        client: _FakeHttpClient(statusCode: 200, body: []),
-        maxRetries: 1,
+        client: FakeHttpClient(statusCode: 200, body: []),
+        maxRetries: 0,
         logger: logger,
       );
       await client.execute(const NetworkRequest(
@@ -293,8 +172,8 @@ void main() {
     test('body_size metadata is present in response log', () async {
       final logger = _RecordingLogger();
       final client = HttpNetworkClient(
-        client: _FakeHttpClient(statusCode: 200, body: [10, 20, 30]),
-        maxRetries: 1,
+        client: FakeHttpClient(statusCode: 200, body: [10, 20, 30]),
+        maxRetries: 0,
         logger: logger,
       );
       await client.execute(const NetworkRequest(
@@ -304,6 +183,31 @@ void main() {
           logger.entries.where((e) => e.message.contains('200')).toList();
       expect(responseLogs, isNotEmpty);
       expect(responseLogs.first.metadata['body_size'], '3');
+    });
+
+    test('URL secrets are redacted and bodies are never logged', () async {
+      final logger = _RecordingLogger();
+      final client = HttpNetworkClient(
+        client: FakeHttpClient(statusCode: 400, body: 'resp-body'.codeUnits),
+        maxRetries: 0,
+        logger: logger,
+      );
+      await expectLater(
+        client.post(
+          'https://bob:pw@example.com/p?access_token=q1&page=2#frag1',
+          body: {'password': 'req-body'},
+        ),
+        throwsA(isA<HttpNetworkError>()),
+      );
+      final text = logger.entries
+          .map((e) => '${e.message} ${e.metadata} ${e.error}')
+          .join(' ');
+      for (final secret in ['bob', 'pw@', 'q1', 'frag1', 'req-body']) {
+        expect(text, isNot(contains(secret)));
+      }
+      expect(text, isNot(contains('resp-body')));
+      expect(text, contains('page=2'));
+      expect(text, contains('access_token=<redacted>'));
     });
   });
 }

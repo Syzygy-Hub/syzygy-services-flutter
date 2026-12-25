@@ -1,89 +1,77 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:syzygy_foundation_flutter/syzygy_foundation_flutter.dart';
 
+import '../networking/authenticated_client.dart';
 import '../networking/network_client.dart';
+import '../persistence/secure_storage.dart';
+import 'biometric_authenticator.dart';
+import 'jwt.dart';
+import 'token_refresh_config.dart';
 
-// Storage keys used to persist tokens across restarts.
-const _accessTokenKey = StorageKey<String>('auth.accessToken');
-const _refreshTokenKey = StorageKey<String>('auth.refreshToken');
+export 'jwt.dart' show jwtIsExpired;
 
-/// Decodes a Base64url-encoded string (no padding required).
-Map<String, dynamic> _decodeJwtPayload(String token) {
-  final parts = token.split('.');
-  if (parts.length < 2) return {};
-  var payload = parts[1];
-  // Add padding
-  switch (payload.length % 4) {
-    case 2:
-      payload += '==';
-    case 3:
-      payload += '=';
-  }
-  try {
-    final decoded = utf8.decode(base64Url.decode(payload));
-    final json = jsonDecode(decoded);
-    if (json is Map<String, dynamic>) return json;
-  } catch (_) {}
-  return {};
-}
+const _accessTokenKey =
+    StorageKey<String>('auth.accessToken', StringStorageCodec());
+const _refreshTokenKey =
+    StorageKey<String>('auth.refreshToken', StringStorageCodec());
+const _expiresAtKey = StorageKey<int>('auth.expiresAt', IntStorageCodec());
 
-/// Returns whether the JWT [token] is expired according to its `exp` claim.
-bool jwtIsExpired(String token) {
-  final payload = _decodeJwtPayload(token);
-  final exp = payload['exp'];
-  if (exp == null) return false;
-  final expMs = (exp is num ? exp.toInt() : int.tryParse('$exp') ?? 0) * 1000;
-  return DateTime.now().millisecondsSinceEpoch >= expMs;
-}
-
-/// Concrete implementation of Foundation's [AuthProvider] contract backed by
-/// a [StorageProvider].
+/// [AuthProvider] that keeps the token in a [StorageProvider] and refreshes it.
 ///
-/// Tokens are persisted via the storage layer so they survive provider
-/// reconstruction within a process.
-///
-/// Pass [refreshEndpoint] and [networkClient] to enable real token refresh via
-/// an HTTP POST to the endpoint. When omitted the provider falls back to
-/// returning the existing token unchanged (stub behaviour).
-///
-/// Auto-refresh behaviour: callers should check [TokenAuthProvider.isExpiredAndShouldRefresh]
-/// before issuing requests, or use [executeWithAutoRefresh] to have the provider
-/// detect an expired JWT and refresh transparently.
+/// - Storage is asynchronous: [restore] completes when the saved token has been
+///   read. [authenticate] and [signOut] called before that win.
+/// - State changes immediately; writes happen in call order ([flush] waits for
+///   them). A failed write is logged and the in-memory state stays.
+/// - [refresh] is single-flight.
 class TokenAuthProvider implements AuthProvider {
   final StorageProvider _storage;
+  final LoggerProtocol? _logger;
+  final BiometricAuthenticator? _biometrics;
+
+  /// How to refresh. Without it [refresh] throws
+  /// [TokenRefreshNotConfiguredError].
+  final TokenRefreshConfig? refreshConfig;
+
+  NetworkClientProtocol? _refreshClient;
+  final bool _ownsRefreshClient;
+
   final _controller = StreamController<AuthState>.broadcast();
   AuthState _state = const Unauthenticated();
+  AuthToken? _token;
 
-  /// Optional HTTP client used for the token-refresh network call.
-  final HttpNetworkClient? networkClient;
+  /// Bumped by [authenticate] and [signOut]; older results are discarded.
+  int _generation = 0;
+  Future<AuthToken>? _inFlight;
+  Future<void> _writes = Future<void>.value();
+  late final Future<void> _restored;
+  bool _disposed = false;
 
-  /// URL that accepts a POST with `{"refreshToken": "<rt>"}` and returns
-  /// `{"accessToken": "<at>", "refreshToken": "<rt>"}`.
-  final String? refreshEndpoint;
-
-  /// Creates a [TokenAuthProvider].
+  /// Creates a [TokenAuthProvider] and starts restoring the saved token.
   ///
-  /// [storage] MUST be backed by a secure storage implementation
-  /// (e.g. flutter_secure_storage). Tokens stored in a non-secure
-  /// provider are accessible to other apps on rooted devices.
-  /// TODO(Foundation-future): biometric implementation pending Foundation adding native biometric support
-  ///
-  /// Supply [networkClient] and [refreshEndpoint] to enable real token refresh.
-  TokenAuthProvider(
-    this._storage, {
-    this.networkClient,
-    this.refreshEndpoint,
-  }) {
-    // Restore state from storage.
-    final saved = _storage.get<String>(_accessTokenKey);
-    if (saved != null) {
-      final token = AuthToken(
-          accessToken: saved,
-          refreshToken: _storage.get<String>(_refreshTokenKey));
-      _state = token.isExpired ? AuthExpired(token) : Authenticated(token);
+  /// [storage] defaults to a [SecureStorageProvider] without an adapter, which
+  /// keeps the token in memory only; pass one with your adapter to persist it.
+  /// [refreshClient] is a plain client, never an [AuthenticatedNetworkClient].
+  /// The refresh request is never redirected by [HttpNetworkClient]; any other
+  /// client or [HttpTransport] you supply must not follow redirects either.
+  TokenAuthProvider({
+    StorageProvider? storage,
+    this.refreshConfig,
+    NetworkClientProtocol? refreshClient,
+    BiometricAuthenticator? biometrics,
+    LoggerProtocol? logger,
+  })  : _storage = storage ?? SecureStorageProvider(logger: logger),
+        _refreshClient = refreshClient,
+        _ownsRefreshClient = refreshClient == null,
+        _biometrics = biometrics,
+        _logger = logger {
+    if (refreshClient is AuthenticatedNetworkClient) {
+      throw ArgumentError.value(refreshClient, 'refreshClient',
+          'Token refresh must not use the authenticated client');
     }
+    _restored = _restore();
   }
 
   @override
@@ -92,136 +80,253 @@ class TokenAuthProvider implements AuthProvider {
   @override
   AuthState get state => _state;
 
+  /// Completes when the saved token has been read. Safe to call repeatedly.
+  Future<void> restore() => _restored;
+
+  /// Completes when all pending storage writes have finished.
+  Future<void> flush() => _writes;
+
+  Future<void> _restore() async {
+    try {
+      final access = await _storage.get<String>(_accessTokenKey);
+      if (access == null || access.isEmpty) return;
+      final refreshToken = await _storage.get<String>(_refreshTokenKey);
+      final expiresAt = await _storage.get<int>(_expiresAtKey);
+      if (_generation != 0 || _disposed) return;
+      final token = AuthToken(
+        accessToken: access,
+        refreshToken: refreshToken,
+        expiresAt: expiresAt == null ? null : SyzygyTimestamp(expiresAt),
+      );
+      _token = token;
+      _setState(_stateFor(token));
+    } catch (e) {
+      _logger?.error('TokenAuthProvider: could not restore the token',
+          error: e);
+    }
+  }
+
   @override
   void authenticate(AuthToken token) {
-    _storage.set<String>(token.accessToken, _accessTokenKey);
-    if (token.refreshToken != null) {
-      _storage.set<String>(token.refreshToken!, _refreshTokenKey);
-    }
-    _setState(Authenticated(token));
-  }
-
-  /// Refreshes the access token.
-  ///
-  /// When [networkClient] and [refreshEndpoint] are configured, performs a
-  /// real HTTP POST to [refreshEndpoint] with the current refresh token,
-  /// parses the response, persists the new tokens, and emits [Authenticated].
-  ///
-  /// On network failure or an error response the tokens are cleared and
-  /// [AuthState.unauthenticated] is emitted before re-throwing.
-  ///
-  /// Falls back to returning the existing token unchanged when no network
-  /// client is configured (useful in tests and stub scenarios).
-  @override
-  Future<AuthToken> refresh() async {
-    final current = _state;
-    if (current is! Authenticated && current is! AuthExpired) {
-      throw const NetworkUnavailableAuthError();
-    }
-    _setState(const Refreshing());
-
-    final client = networkClient;
-    final endpoint = refreshEndpoint;
-
-    if (client != null && endpoint != null) {
-      try {
-        final rt = current.token?.refreshToken;
-        final response = await client.post(
-          endpoint,
-          body: {'refreshToken': rt ?? ''},
-        );
-
-        if (!response.isSuccess) {
-          _clearAndSignOut();
-          throw TokenRefreshFailedError(
-              'Refresh endpoint returned ${response.statusCode}');
-        }
-
-        final body = jsonDecode(utf8.decode(response.data));
-        if (body is! Map<String, dynamic>) {
-          _clearAndSignOut();
-          throw const TokenRefreshFailedError('Invalid refresh response body');
-        }
-
-        final newAccess = body['accessToken'] as String?;
-        final newRefresh = body['refreshToken'] as String?;
-
-        if (newAccess == null || newAccess.isEmpty) {
-          _clearAndSignOut();
-          throw const TokenRefreshFailedError(
-              'Missing accessToken in response');
-        }
-
-        final newToken =
-            AuthToken(accessToken: newAccess, refreshToken: newRefresh);
-        _storage.set<String>(newAccess, _accessTokenKey);
-        if (newRefresh != null) {
-          _storage.set<String>(newRefresh, _refreshTokenKey);
-        }
-        _setState(Authenticated(newToken));
-        return newToken;
-      } catch (e) {
-        if (e is TokenRefreshFailedError) rethrow;
-        _clearAndSignOut();
-        throw TokenRefreshFailedError('Token refresh failed: $e');
-      }
-    }
-
-    // Stub path: no network client configured — return existing token.
-    await Future<void>.delayed(const Duration(milliseconds: 1));
-    final token = current.token!;
-    _setState(Authenticated(token));
-    return token;
-  }
-
-  /// Checks whether the current access token is expired and, if so, calls
-  /// [refresh] automatically before returning.
-  ///
-  /// Returns the current (possibly refreshed) [AuthToken], or throws
-  /// [NetworkUnavailableAuthError] when not authenticated.
-  Future<AuthToken> executeWithAutoRefresh() async {
-    final current = _state;
-    if (current is Unauthenticated) throw const NetworkUnavailableAuthError();
-
-    final token = current.token;
-    if (token != null && jwtIsExpired(token.accessToken)) {
-      return refresh();
-    }
-
-    if (token == null) throw const NetworkUnavailableAuthError();
-    return token;
-  }
-
-  void _clearAndSignOut() {
-    _storage.remove<String>(_accessTokenKey);
-    _storage.remove<String>(_refreshTokenKey);
-    _setState(const Unauthenticated());
+    _generation++;
+    _inFlight = null;
+    _token = token;
+    _setState(_stateFor(token));
+    _persist(token);
   }
 
   @override
   void signOut() {
-    _clearAndSignOut();
+    _generation++;
+    _inFlight = null;
+    _clear();
+  }
+
+  /// Refreshes the access token; concurrent calls share one request.
+  ///
+  /// Throws [TokenRefreshNotConfiguredError] without a config or refresh token
+  /// (nothing changes), [FoundationCancelledError] after [signOut], and
+  /// [TokenRefreshFailedError] otherwise. Only HTTP 400 and 401 delete the
+  /// stored token. If [authenticate] is called meanwhile, its token is returned.
+  @override
+  Future<AuthToken> refresh() {
+    final running = _inFlight;
+    if (running != null) return running;
+    final future = _refresh(_generation);
+    _inFlight = future;
+    void done() {
+      if (identical(_inFlight, future)) _inFlight = null;
+    }
+
+    future.then((_) => done(), onError: (Object _) => done());
+    return future;
+  }
+
+  Future<AuthToken> _refresh(int generation) async {
+    await _restored;
+    if (_disposed) throw const FoundationCancelledError();
+    if (generation != _generation) return _superseded();
+
+    final config = refreshConfig;
+    final token = _token;
+    final refreshToken = token?.refreshToken;
+    if (config == null ||
+        token == null ||
+        refreshToken == null ||
+        refreshToken.isEmpty) {
+      throw const TokenRefreshNotConfiguredError();
+    }
+    _setState(const Refreshing());
+
+    final AuthToken next;
+    try {
+      next = await _requestToken(config, refreshToken);
+    } catch (e) {
+      if (_disposed) throw const FoundationCancelledError();
+      if (generation != _generation) return _superseded();
+      final error = _failure(e);
+      if (error.statusCode == 400 || error.statusCode == 401) {
+        _clear();
+      } else {
+        _setState(_stateFor(token));
+      }
+      throw error;
+    }
+    if (_disposed) throw const FoundationCancelledError();
+    if (generation != _generation) return _superseded();
+    _token = next;
+    _setState(_stateFor(next));
+    _persist(next);
+    return next;
+  }
+
+  AuthToken _superseded() {
+    final token = _token;
+    if (token == null) throw const FoundationCancelledError();
+    return token;
+  }
+
+  Future<AuthToken> _requestToken(
+      TokenRefreshConfig config, String refreshToken) async {
+    final clientId = config.clientId;
+    final fields = <String, String>{
+      ...config.extraParameters,
+      'grant_type': 'refresh_token',
+      'refresh_token': refreshToken,
+      if (clientId != null) 'client_id': clientId,
+    };
+    final isForm = config.encoding == TokenRequestEncoding.form;
+    final body = isForm
+        ? fields.entries
+            .map((e) => '${Uri.encodeQueryComponent(e.key)}='
+                '${Uri.encodeQueryComponent(e.value)}')
+            .join('&')
+        : jsonEncode(fields);
+    final client = _refreshClient ??= HttpNetworkClient(logger: _logger);
+    final response = await client.execute(NoRedirectRequest(
+      url: config.endpoint,
+      method: NetworkMethod.post,
+      headers: {
+        'Content-Type':
+            isForm ? 'application/x-www-form-urlencoded' : 'application/json',
+        'Accept': 'application/json',
+      },
+      body: Uint8List.fromList(utf8.encode(body)),
+      timeoutSeconds: config.timeoutSeconds,
+    ));
+    if (!response.isSuccess) throw HttpNetworkError.fromResponse(response);
+
+    final Object? json;
+    try {
+      json = jsonDecode(utf8.decode(response.data));
+    } on FormatException catch (e) {
+      throw TokenRefreshFailedError('Unreadable refresh response',
+          code: SyzygyErrorCode.decodingFailed, underlyingError: e);
+    }
+    final access = json is Map ? json['access_token'] : null;
+    if (json is! Map || access is! String || access.isEmpty) {
+      throw const TokenRefreshFailedError('Missing access_token in response',
+          code: SyzygyErrorCode.decodingFailed);
+    }
+    final rotated = json['refresh_token'];
+    final expiresIn = json['expires_in'];
+    final seconds = expiresIn is num
+        ? expiresIn
+        : (expiresIn is String ? num.tryParse(expiresIn.trim()) : null);
+    return AuthToken(
+      accessToken: access,
+      refreshToken:
+          rotated is String && rotated.isNotEmpty ? rotated : refreshToken,
+      expiresAt: seconds == null || !seconds.isFinite
+          ? null
+          : SyzygyTimestamp(
+              DateTime.now().millisecondsSinceEpoch + (seconds * 1000).round()),
+    );
+  }
+
+  static TokenRefreshFailedError _failure(Object error) {
+    if (error is TokenRefreshFailedError) return error;
+    if (error is HttpNetworkError) {
+      final status = error.statusCode;
+      return TokenRefreshFailedError(
+        status == null ? error.message : 'Refresh endpoint returned $status',
+        code: status == 400 ? SyzygyErrorCode.unauthenticated : error.code,
+        statusCode: status,
+        underlyingError: error,
+      );
+    }
+    return TokenRefreshFailedError(
+      'Token refresh failed',
+      code: error is SyzygyError ? error.code : SyzygyErrorCode.unknown,
+      underlyingError: error,
+    );
+  }
+
+  /// Returns the token, refreshing it first when expired.
+  ///
+  /// Throws [FoundationAuthError] when not signed in.
+  Future<AuthToken> executeWithAutoRefresh() async {
+    await _restored;
+    final token = _token;
+    if (token == null) throw const FoundationAuthError();
+    if (isTokenExpired(token)) return refresh();
+    return token;
+  }
+
+  static AuthState _stateFor(AuthToken token) =>
+      isTokenExpired(token) ? AuthExpired(token) : Authenticated(token);
+
+  void _clear() {
+    _token = null;
+    _setState(const Unauthenticated());
+    _write(() => _storage.remove<String>(_accessTokenKey));
+    _write(() => _storage.remove<String>(_refreshTokenKey));
+    _write(() => _storage.remove<int>(_expiresAtKey));
+  }
+
+  void _persist(AuthToken token) {
+    final refreshToken = token.refreshToken;
+    final expiresAt = token.expiresAt;
+    _write(() => _storage.set<String>(token.accessToken, _accessTokenKey));
+    _write(() => refreshToken == null
+        ? _storage.remove<String>(_refreshTokenKey)
+        : _storage.set<String>(refreshToken, _refreshTokenKey));
+    _write(() => expiresAt == null
+        ? _storage.remove<int>(_expiresAtKey)
+        : _storage.set<int>(expiresAt.millisecondsSinceEpoch, _expiresAtKey));
+  }
+
+  void _write(Future<void> Function() write) {
+    _writes = _writes.then((_) => write()).catchError((Object e) {
+      _logger?.error('TokenAuthProvider: storage write failed', error: e);
+    });
   }
 
   void _setState(AuthState next) {
     _state = next;
-    _controller.add(next);
+    if (!_controller.isClosed) _controller.add(next);
   }
 
-  /// Returns whether biometric authentication is available on this device.
-  /// Always returns `false` in the stub. Wire to `local_auth` package's
-  /// `LocalAuthentication.canCheckBiometrics` for real Face ID / Touch ID / fingerprint support.
   @override
-  bool canUseBiometric() => false;
+  bool canUseBiometric() {
+    try {
+      return _biometrics?.isAvailable() ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
 
-  /// Authenticates the user with biometrics.
-  /// [reason] is the localized reason shown to the user in the system prompt.
-  /// Returns `false` on the stub. Wire to `local_auth` for real usage.
   @override
-  Future<bool> authenticateWithBiometric(String reason) async => false;
+  Future<bool> authenticateWithBiometric(String reason) async {
+    final biometrics = _biometrics;
+    if (biometrics == null || !canUseBiometric()) return false;
+    try {
+      return await biometrics.authenticate(reason);
+    } catch (_) {
+      return false;
+    }
+  }
 
-  /// Silently refreshes the current session token.
-  /// Returns `true` on success, `false` if refresh is unavailable or fails.
   @override
   Future<bool> refreshToken() async {
     try {
@@ -232,28 +337,61 @@ class TokenAuthProvider implements AuthProvider {
     }
   }
 
-  /// Disposes the stream controller.
-  void dispose() => _controller.close();
+  /// Closes the state stream and the refresh client this provider created.
+  void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    if (_ownsRefreshClient) _refreshClient?.dispose();
+    _controller.close();
+  }
 }
 
-/// Thrown when a token refresh is attempted without an active session.
-class NetworkUnavailableAuthError implements Exception {
-  /// Creates a [NetworkUnavailableAuthError].
-  const NetworkUnavailableAuthError();
+/// Thrown by [TokenAuthProvider.refresh] without a config or refresh token.
+class TokenRefreshNotConfiguredError extends SyzygyError {
+  /// Creates a [TokenRefreshNotConfiguredError].
+  const TokenRefreshNotConfiguredError();
 
   @override
-  String toString() =>
-      'NetworkUnavailableAuthError: no active session to refresh';
+  SyzygyErrorCode get code => const SyzygyErrorCode('refresh_not_configured');
+
+  @override
+  String get message => 'Token refresh is not configured';
+
+  @override
+  SyzygyErrorSeverity get severity => SyzygyErrorSeverity.error;
+
+  @override
+  Object? get underlyingError => null;
 }
 
-/// Thrown when the refresh endpoint returns an error or an unexpected response.
-class TokenRefreshFailedError implements Exception {
+/// Thrown when a refresh request fails.
+class TokenRefreshFailedError extends SyzygyError {
   /// Human-readable reason for the failure.
   final String reason;
 
-  /// Creates a [TokenRefreshFailedError].
-  const TokenRefreshFailedError(this.reason);
+  @override
+  final SyzygyErrorCode code;
+
+  /// The HTTP status, when the endpoint answered with an error.
+  final int? statusCode;
 
   @override
-  String toString() => 'TokenRefreshFailedError: $reason';
+  final Object? underlyingError;
+
+  /// Creates a [TokenRefreshFailedError].
+  const TokenRefreshFailedError(
+    this.reason, {
+    this.code = SyzygyErrorCode.unknown,
+    this.statusCode,
+    this.underlyingError,
+  });
+
+  @override
+  String get message => reason;
+
+  @override
+  SyzygyErrorSeverity get severity => SyzygyErrorSeverity.error;
+
+  @override
+  String toString() => 'TokenRefreshFailedError(${code.rawValue}): $reason';
 }

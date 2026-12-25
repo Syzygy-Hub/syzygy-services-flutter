@@ -1,5 +1,6 @@
 import 'package:syzygy_foundation_flutter/syzygy_foundation_flutter.dart';
 import 'package:syzygy_services_flutter/syzygy_services_flutter.dart';
+import 'package:syzygy_services_flutter/testing.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -20,12 +21,14 @@ void main() {
       expect(device.osVersion, isNotEmpty);
     });
 
-    test('appVersion is non-empty', () {
-      expect(device.appVersion, isNotEmpty);
+    test('appVersion is the app value, unknown by default', () {
+      expect(device.appVersion, 'unknown');
+      expect(
+          IoDeviceProvider(storage, appVersion: '2.1.0').appVersion, '2.1.0');
     });
 
-    test('deviceId is a non-empty UUID-like string', () {
-      final id = device.deviceId;
+    test('deviceId is a non-empty UUID-like string', () async {
+      final id = await device.deviceId;
       expect(id, isNotEmpty);
       // UUID format: 8-4-4-4-12
       expect(
@@ -34,30 +37,17 @@ void main() {
           isTrue);
     });
 
-    test('deviceId is stable across multiple calls', () {
-      final id1 = device.deviceId;
-      final id2 = device.deviceId;
-      expect(id1, id2);
+    test('concurrent first calls share one ID', () async {
+      final ids = await Future.wait(List.generate(5, (_) => device.deviceId));
+      expect(ids.toSet(), hasLength(1));
     });
 
-    test('deviceId persists in storage between provider instances', () {
-      final id1 = device.deviceId;
-      // Create a new provider backed by the same storage.
-      final device2 = IoDeviceProvider(storage);
-      expect(device2.deviceId, id1);
-    });
-
-    test('UUID consistent across multiple calls on the same instance', () {
-      final ids = List.generate(5, (_) => device.deviceId);
-      expect(ids.toSet().length, 1);
-    });
-
-    test('UUID persists across re-instantiation using syzygy.device.uuid key',
-        () {
-      const key = StorageKey<String>('syzygy.device.uuid');
-      final id = device.deviceId;
-      // The value must be stored under the documented key.
-      expect(storage.get<String>(key), id);
+    test('deviceId persists under syzygy.device.uuid', () async {
+      const key =
+          StorageKey<String>('syzygy.device.uuid', StringStorageCodec());
+      final id = await device.deviceId;
+      expect(await storage.get<String>(key), id);
+      expect(await IoDeviceProvider(storage).deviceId, id);
     });
 
     test('isSimulator returns false in test environment', () {

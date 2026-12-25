@@ -2,7 +2,7 @@ import 'dart:convert';
 
 import 'package:syzygy_foundation_flutter/syzygy_foundation_flutter.dart';
 
-import '../networking/network_client.dart';
+import '../internal/config_values.dart';
 
 /// Abstract contract for remote configuration.
 ///
@@ -33,60 +33,6 @@ abstract class RemoteConfigProvider {
   SyzygyTimestamp? get lastFetchTime;
 }
 
-/// In-memory [RemoteConfigProvider] useful for tests and offline scenarios.
-///
-/// [defaults] provide fallback values. [fetch] merges an optional
-/// [remoteValues] map (supplied at construction) on top of defaults.
-class InMemoryRemoteConfigProvider implements RemoteConfigProvider {
-  final Map<String, Object?> _defaults;
-  final Map<String, Object?> _remote;
-  final Map<String, Object?> _store = {};
-  SyzygyTimestamp? _lastFetchTime;
-
-  /// Creates an [InMemoryRemoteConfigProvider].
-  ///
-  /// [defaults] are used as fallback values.
-  /// [remoteValues] simulates values returned by the remote source.
-  InMemoryRemoteConfigProvider({
-    Map<String, Object?> defaults = const {},
-    Map<String, Object?> remoteValues = const {},
-  })  : _defaults = Map.of(defaults),
-        _remote = Map.of(remoteValues) {
-    _store.addAll(_defaults);
-  }
-
-  @override
-  T? getValue<T>(String key) {
-    final v = _store[key];
-    if (v is T) return v;
-    return null;
-  }
-
-  @override
-  String? getString(String key) => getValue<String>(key);
-
-  @override
-  int? getInt(String key) => getValue<int>(key);
-
-  @override
-  bool? getBool(String key) => getValue<bool>(key);
-
-  @override
-  double? getDouble(String key) => getValue<double>(key);
-
-  @override
-  Future<void> fetch() async {
-    await Future<void>.delayed(Duration.zero); // async boundary
-    _store
-      ..addAll(_defaults)
-      ..addAll(_remote);
-    _lastFetchTime = SyzygyTimestamp.now();
-  }
-
-  @override
-  SyzygyTimestamp? get lastFetchTime => _lastFetchTime;
-}
-
 /// [RemoteConfigProvider] backed by a real HTTP endpoint with cache TTL.
 ///
 /// [fetch] hits [configUrl] only when the cache is empty or stale (older than
@@ -95,8 +41,10 @@ class InMemoryRemoteConfigProvider implements RemoteConfigProvider {
 ///
 /// The endpoint must return a JSON object whose top-level keys become config
 /// values.
-class NetworkRemoteConfigProvider implements RemoteConfigProvider {
-  final HttpNetworkClient _client;
+class NetworkRemoteConfigProvider
+    with ConfigValues
+    implements RemoteConfigProvider {
+  final NetworkClientProtocol _client;
 
   /// URL that returns a JSON object of key→value pairs.
   final String configUrl;
@@ -106,7 +54,6 @@ class NetworkRemoteConfigProvider implements RemoteConfigProvider {
   final int cacheTtlSeconds;
 
   final Map<String, Object?> _defaults;
-  final Map<String, Object?> _store = {};
   SyzygyTimestamp? _lastFetchTime;
 
   /// Optional logger. When non-null, fetch failures and recoveries are logged.
@@ -120,7 +67,7 @@ class NetworkRemoteConfigProvider implements RemoteConfigProvider {
   /// [defaults] provide fallback values used before and between fetches.
   /// [logger] receives warnings on fetch failure and info on recovery.
   NetworkRemoteConfigProvider({
-    required HttpNetworkClient client,
+    required NetworkClientProtocol client,
     required this.configUrl,
     this.cacheTtlSeconds = 3600,
     Map<String, Object?> defaults = const {},
@@ -128,7 +75,7 @@ class NetworkRemoteConfigProvider implements RemoteConfigProvider {
   })  : _client = client,
         _defaults = Map.of(defaults),
         _logger = logger {
-    _store.addAll(_defaults);
+    values.addAll(_defaults);
   }
 
   bool get _isCacheStale {
@@ -137,25 +84,6 @@ class NetworkRemoteConfigProvider implements RemoteConfigProvider {
     final age = DateTime.now().difference(last.toDateTime()).inSeconds;
     return age >= cacheTtlSeconds;
   }
-
-  @override
-  T? getValue<T>(String key) {
-    final v = _store[key];
-    if (v is T) return v;
-    return null;
-  }
-
-  @override
-  String? getString(String key) => getValue<String>(key);
-
-  @override
-  int? getInt(String key) => getValue<int>(key);
-
-  @override
-  bool? getBool(String key) => getValue<bool>(key);
-
-  @override
-  double? getDouble(String key) => getValue<double>(key);
 
   /// Fetches remote config from [configUrl] if the cache is stale or empty.
   ///
@@ -166,7 +94,9 @@ class NetworkRemoteConfigProvider implements RemoteConfigProvider {
     if (!_isCacheStale) return;
 
     try {
-      final response = await _client.get(configUrl);
+      final response = await _client.execute(
+        NetworkRequest(url: configUrl, method: NetworkMethod.get),
+      );
 
       if (!response.isSuccess) {
         _logger?.warning(
@@ -177,9 +107,7 @@ class NetworkRemoteConfigProvider implements RemoteConfigProvider {
 
       final body = jsonDecode(utf8.decode(response.data));
       if (body is Map<String, dynamic>) {
-        _store
-          ..addAll(_defaults)
-          ..addAll(body);
+        replaceValues(_defaults, body);
         final wasStale = _lastFetchTime == null;
         _lastFetchTime = SyzygyTimestamp.now();
         if (!wasStale) {
@@ -187,7 +115,9 @@ class NetworkRemoteConfigProvider implements RemoteConfigProvider {
         }
       }
     } catch (e) {
-      _logger?.warning('RemoteConfigProvider: fetch failed — $e');
+      // Only Syzygy errors are printed: others can include the URL.
+      final reason = e is SyzygyError ? e.message : '${e.runtimeType}';
+      _logger?.warning('RemoteConfigProvider: fetch failed — $reason');
     }
   }
 

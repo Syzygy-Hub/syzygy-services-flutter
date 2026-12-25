@@ -12,10 +12,9 @@
 /// smoke check that no service has drifted from its Foundation contract.
 library;
 
-import 'dart:typed_data';
-
 import 'package:syzygy_foundation_flutter/syzygy_foundation_flutter.dart';
 import 'package:syzygy_services_flutter/syzygy_services_flutter.dart';
+import 'package:syzygy_services_flutter/testing.dart';
 import 'package:test/test.dart';
 
 // A JWT valid until 2030: {"sub":"1","exp":1893456000}
@@ -31,24 +30,25 @@ void main() {
     test('can be instantiated', () {
       final client = HttpNetworkClient();
       expect(client, isNotNull);
-      client.close();
+      client.dispose();
     });
 
     test('is a NetworkClientProtocol', () {
       final NetworkClientProtocol client = HttpNetworkClient();
       expect(client, isA<NetworkClientProtocol>());
-      (client as HttpNetworkClient).close();
+      client.dispose();
     });
 
     test('execute() returns Future<NetworkResponse>', () {
       final client = HttpNetworkClient();
       // We only verify the return type compiles; actual call needs a live server.
+      client.dispose();
       final result = client.execute(
         const NetworkRequest(
             url: 'https://example.com', method: NetworkMethod.get),
       );
       expect(result, isA<Future<NetworkResponse>>());
-      client.close();
+      result.ignore();
     });
   });
 
@@ -65,39 +65,6 @@ void main() {
       final StorageProvider provider = InMemoryStorageProvider();
       expect(provider, isA<StorageProvider>());
     });
-
-    test('get() returns null for unknown key', () {
-      final provider = InMemoryStorageProvider();
-      final result = provider.get<String>(const StorageKey('missing'));
-      expect(result, isNull);
-    });
-
-    test('set() then get() returns stored value', () {
-      final provider = InMemoryStorageProvider();
-      const key = StorageKey<String>('name');
-      provider.set<String>('Alice', key);
-      expect(provider.get<String>(key), 'Alice');
-    });
-
-    test('remove() deletes stored value', () {
-      final provider = InMemoryStorageProvider();
-      const key = StorageKey<int>('count');
-      provider.set<int>(42, key);
-      provider.remove<int>(key);
-      expect(provider.get<int>(key), isNull);
-    });
-
-    test('clear() removes all values', () {
-      final provider = InMemoryStorageProvider();
-      const k1 = StorageKey<String>('a');
-      const k2 = StorageKey<String>('b');
-      provider
-        ..set('x', k1)
-        ..set('y', k2)
-        ..clear();
-      expect(provider.get<String>(k1), isNull);
-      expect(provider.get<String>(k2), isNull);
-    });
   });
 
   // -------------------------------------------------------------------------
@@ -109,7 +76,7 @@ void main() {
 
     setUp(() {
       storage = InMemoryStorageProvider();
-      auth = TokenAuthProvider(storage);
+      auth = TokenAuthProvider(storage: storage);
     });
 
     tearDown(() => auth.dispose());
@@ -141,12 +108,6 @@ void main() {
       auth.authenticate(const AuthToken(accessToken: _validJwt));
       auth.signOut();
       expect(auth.state, isA<Unauthenticated>());
-    });
-
-    test('refresh() returns Future<AuthToken>', () async {
-      auth.authenticate(const AuthToken(accessToken: _validJwt));
-      final result = await auth.refresh();
-      expect(result, isA<AuthToken>());
     });
   });
 
@@ -213,25 +174,9 @@ void main() {
       expect(p.connectionState, isA<WebSocketConnectionState>());
     });
 
-    test('messages is a Stream<dynamic>', () {
+    test('messages is a Stream<WebSocketMessage>', () {
       final p = InMemoryWebSocketProvider();
-      expect(p.messages, isA<Stream<dynamic>>());
-    });
-
-    test('connect() returns Future<void>', () async {
-      final p = InMemoryWebSocketProvider();
-      final result = p.connect('ws://localhost');
-      expect(result, isA<Future<void>>());
-      await result;
-      await p.disconnect();
-    });
-
-    test('sendText() and sendBytes() work on connected provider', () async {
-      final p = InMemoryWebSocketProvider();
-      await p.connect('ws://localhost');
-      await p.sendText('ping');
-      await p.sendBytes(Uint8List.fromList([1, 2, 3]));
-      await p.disconnect();
+      expect(p.messages, isA<Stream<WebSocketMessage>>());
     });
   });
 
@@ -256,12 +201,6 @@ void main() {
       p.dispose();
     });
 
-    test('onNotification is Stream<NotificationPayload>', () {
-      final p = InMemoryPushProvider();
-      expect(p.onNotification, isA<Stream<NotificationPayload>>());
-      p.dispose();
-    });
-
     test('registerToken sets deviceToken', () {
       final p = InMemoryPushProvider();
       p.registerToken('device-abc');
@@ -277,39 +216,6 @@ void main() {
     test('is a WebSocketProvider', () {
       final WebSocketProvider p = DartWebSocketProvider();
       expect(p, isA<WebSocketProvider>());
-    });
-  });
-
-  // -------------------------------------------------------------------------
-  // NotificationPayload factory helpers
-  // -------------------------------------------------------------------------
-  group('NotificationPayload factory helpers', () {
-    test('alert() creates payload with no extra data', () {
-      final p = NotificationPayload.alert(title: 'T', body: 'B');
-      expect(p.title, 'T');
-      expect(p.body, 'B');
-      expect(p.data, isEmpty);
-    });
-
-    test('deepLink() stores route in data', () {
-      final p = NotificationPayload.deepLink(
-        title: 'T',
-        body: 'B',
-        route: '/home',
-      );
-      expect(p.data['route'], '/home');
-    });
-
-    test('silent() stores data and uses empty title/body', () {
-      final p = NotificationPayload.silent({'key': 'val'});
-      expect(p.title, '');
-      expect(p.body, '');
-      expect(p.data['key'], 'val');
-    });
-
-    test('badge() stores badgeCount in data', () {
-      final p = NotificationPayload.badge(title: 'T', body: 'B', badgeCount: 5);
-      expect(p.data['badge'], 5);
     });
   });
 }

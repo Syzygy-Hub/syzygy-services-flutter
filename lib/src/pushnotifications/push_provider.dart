@@ -1,241 +1,311 @@
 import 'dart:async';
+import 'dart:convert';
 
-/// Holds the data delivered with an incoming push notification.
-///
-/// ## FCM Integration
-///
-/// When using Firebase Cloud Messaging (FCM) on Android and iOS, map the
-/// incoming `RemoteMessage` to a [NotificationPayload] inside your
-/// `FirebaseMessaging.onMessage` listener:
-///
-/// ```dart
-/// FirebaseMessaging.onMessage.listen((RemoteMessage message) {
-///   final payload = NotificationPayload(
-///     title: message.notification?.title ?? '',
-///     body:  message.notification?.body  ?? '',
-///     data:  message.data,
-///   );
-///   myPushProvider.handleNotification(payload);
-/// });
-/// ```
-///
-/// To obtain the FCM device token, call `FirebaseMessaging.instance.getToken()`
-/// and pass the result to `PushProvider.registerToken()`:
-///
-/// ```dart
-/// final token = await FirebaseMessaging.instance.getToken();
-/// if (token != null) myPushProvider.registerToken(token);
-/// ```
-///
-/// Register the token with your backend so it can address push messages to this
-/// device.
-///
-/// ## APNs Integration (iOS)
-///
-/// On iOS, push notifications are delivered through APNs. Flutter's
-/// `firebase_messaging` package handles the APNs↔FCM bridge automatically when
-/// configured correctly. If you need the raw APNs token (e.g. for a custom
-/// push provider), use `FirebaseMessaging.instance.getAPNSToken()`:
-///
-/// ```dart
-/// final apnsToken = await FirebaseMessaging.instance.getAPNSToken();
-/// ```
-///
-/// Ensure `Runner` has the **Push Notifications** capability enabled in Xcode
-/// and that `GoogleService-Info.plist` is present in the iOS Runner directory.
-///
-/// ## Background / Terminated State
-///
-/// - **Background:** Handle via `FirebaseMessaging.onBackgroundMessage`.
-/// - **Terminated:** Inspect `FirebaseMessaging.instance.getInitialMessage()` on
-///   app launch to process the notification that opened the app.
-///
-/// ## Factory Helpers
-///
-/// Use the named constructors below to build payloads for common notification
-/// types without manually setting `data` keys:
-///
-/// ```dart
-/// final alert = NotificationPayload.alert(
-///   title: 'New message',
-///   body: 'You have 3 unread messages',
-/// );
-///
-/// final deepLink = NotificationPayload.deepLink(
-///   title: 'Open screen',
-///   body: 'Tap to navigate',
-///   route: '/inbox',
-/// );
-/// ```
+import 'package:syzygy_foundation_flutter/syzygy_foundation_flutter.dart';
+
+/// A push notification, independent of the delivery service.
 class NotificationPayload {
-  /// Notification title.
-  final String title;
+  /// Title, if the notification has one.
+  final String? title;
 
-  /// Notification body text.
-  final String body;
+  /// Body text, if the notification has one.
+  final String? body;
 
-  /// Arbitrary key-value data attached to the notification.
-  final Map<String, dynamic> data;
+  /// Custom values. Non-string values are their JSON text.
+  final Map<String, String> data;
 
   /// Creates a [NotificationPayload].
-  const NotificationPayload({
-    required this.title,
-    required this.body,
-    this.data = const {},
-  });
+  const NotificationPayload({this.title, this.body, this.data = const {}});
 
-  /// Creates a simple alert notification with no extra data.
-  ///
-  /// Use for informational messages that do not require deep-linking or
-  /// additional payload processing.
-  factory NotificationPayload.alert({
-    required String title,
-    required String body,
-  }) =>
-      NotificationPayload(title: title, body: body);
+  /// First non-empty of `data.route`, `data.deeplink` and `data.url`.
+  String? get route {
+    for (final key in const ['route', 'deeplink', 'url']) {
+      final value = data[key];
+      if (value != null && value.isNotEmpty) return value;
+    }
+    return null;
+  }
 
-  /// Creates a deep-link notification that carries a [route] in [data].
+  /// Parses an APNs, FCM or flat map (or its JSON text).
   ///
-  /// The [route] value is stored under the `"route"` key and can be read by
-  /// your notification-tap handler to navigate the user to the correct screen:
-  ///
-  /// ```dart
-  /// provider.onNotification.listen((payload) {
-  ///   final route = payload.data['route'] as String?;
-  ///   if (route != null) navigatorKey.currentState?.pushNamed(route);
-  /// });
-  /// ```
-  factory NotificationPayload.deepLink({
-    required String title,
-    required String body,
-    required String route,
-    Map<String, dynamic> extra = const {},
-  }) =>
-      NotificationPayload(
-        title: title,
-        body: body,
-        data: {'route': route, ...extra},
-      );
+  /// Never throws; unreadable input gives an empty payload.
+  factory NotificationPayload.fromRaw(Object? raw) {
+    var input = raw;
+    if (input is String) {
+      try {
+        input = jsonDecode(input);
+      } on FormatException {
+        return const NotificationPayload();
+      }
+    }
+    if (input is! Map) return const NotificationPayload();
 
-  /// Creates a data-only (silent) notification.
-  ///
-  /// Silent notifications do not display a visible alert. They are useful for
-  /// background data refresh. On iOS set `content-available: 1` in the APNs
-  /// payload; on FCM set `priority: "high"` and omit the `notification` block.
-  factory NotificationPayload.silent(Map<String, dynamic> data) =>
-      NotificationPayload(title: '', body: '', data: data);
+    Object? title;
+    Object? body;
+    Map<Object?, Object?> data;
+    final aps = input['aps'];
+    final notification = input['notification'];
+    final nested = input['data'];
+    if (aps is Map) {
+      final alert = aps['alert'];
+      if (alert is Map) {
+        title = alert['title'];
+        body = alert['body'];
+      } else {
+        body = alert;
+      }
+      data = {
+        for (final e in input.entries)
+          if (e.key != 'aps') e.key: e.value,
+      };
+    } else if (notification is Map || nested is Map) {
+      if (notification is Map) {
+        title = notification['title'];
+        body = notification['body'];
+      }
+      data = nested is Map ? nested : const {};
+    } else {
+      title = input['title'];
+      body = input['body'];
+      data = input;
+    }
+    return NotificationPayload(
+      title: title == null ? null : _text(title),
+      body: body == null ? null : _text(body),
+      data: {for (final e in data.entries) '${e.key}': _text(e.value)},
+    );
+  }
 
-  /// Creates a badge-update notification carrying a [badgeCount].
-  ///
-  /// The [badgeCount] is stored under the `"badge"` key so the app icon badge
-  /// can be updated when the notification is received.
-  factory NotificationPayload.badge({
-    required String title,
-    required String body,
-    required int badgeCount,
-  }) =>
-      NotificationPayload(
-        title: title,
-        body: body,
-        data: {'badge': badgeCount},
-      );
+  static String _text(Object? value) {
+    if (value is String) return value;
+    try {
+      return jsonEncode(value);
+    } catch (_) {
+      return '$value';
+    }
+  }
 
+  // Contents are left out: they can hold personal data.
   @override
-  String toString() => 'NotificationPayload(title: $title, body: $body)';
+  String toString() => 'NotificationPayload(keys: ${data.keys.toList()})';
 }
 
-/// Abstract contract for push notification services.
-///
-/// ## Real Implementation Notes
-///
-/// ### Firebase Cloud Messaging (FCM — Android + iOS)
-///
-/// 1. Add `firebase_messaging` to `pubspec.yaml` and run `flutter pub get`.
-/// 2. Follow the FlutterFire setup guide to configure `google-services.json`
-///    (Android) and `GoogleService-Info.plist` (iOS).
-/// 3. Subclass [PushProvider] and implement [requestPermission] by calling
-///    `FirebaseMessaging.instance.requestPermission()`.
-/// 4. Implement [registerToken] by sending the FCM token to your backend.
-/// 5. Listen to `FirebaseMessaging.onMessage` (foreground) and
-///    `FirebaseMessaging.onBackgroundMessage` (background) to call
-///    [handleNotification] with a mapped [NotificationPayload].
-///
-/// ### APNs (iOS only, without FCM)
-///
-/// 1. Enable Push Notifications in the Xcode capability pane.
-/// 2. Use the `flutter_local_notifications` or `onesignal_flutter` package to
-///    request the APNs device token.
-/// 3. Implement [registerToken] with the raw APNs token and forward it to your
-///    push server (e.g. AWS SNS, custom APNs gateway).
-///
-/// ### Testing
-///
-/// Use [InMemoryPushProvider] in unit and widget tests — it grants permission
-/// immediately, accepts any token, and lets you inject notifications via
-/// [handleNotification].
-abstract class PushProvider {
-  /// Requests permission to display notifications.
-  ///
-  /// Returns `true` if permission was granted.
-  ///
-  /// On real devices this displays the system permission dialog on first call.
-  /// Subsequent calls return the previously granted state without showing a
-  /// dialog.
+/// Permission and token delivery, implemented by the app with APNs, FCM or any
+/// other service (see the README).
+abstract class PushPlatformAdapter {
+  /// Asks for permission to show notifications.
   Future<bool> requestPermission();
 
-  /// Registers [deviceToken] with the push service.
-  ///
-  /// The token is typically an FCM registration token or a raw APNs token.
-  /// Forward it to your backend so it can address push messages to this device.
-  void registerToken(String deviceToken);
+  /// The device token, or `null` if not available.
+  Future<String?> getToken();
 
-  /// Unregisters the current device token.
-  ///
-  /// Call this on sign-out to stop receiving push notifications for the user.
-  void unregisterToken();
-
-  /// The currently registered device token, or `null` if not registered.
-  String? get deviceToken;
-
-  /// Stream of incoming [NotificationPayload]s.
-  ///
-  /// Subscribe to receive notifications while the app is in the foreground.
-  /// Background and terminated-state handling requires platform-specific setup
-  /// (see [PushProvider] class-level docs).
-  Stream<NotificationPayload> get onNotification;
-
-  /// Handles an incoming [payload] — used for foreground delivery or testing.
-  ///
-  /// In a real implementation this is called from your FCM/APNs message
-  /// listener. In tests, call this directly to simulate an incoming push
-  /// notification.
-  void handleNotification(NotificationPayload payload);
+  /// Stops delivery to this device.
+  Future<void> unregister();
 }
 
-/// In-memory [PushProvider] suitable for tests and development.
-class InMemoryPushProvider implements PushProvider {
-  String? _deviceToken;
-  final _controller = StreamController<NotificationPayload>.broadcast();
+/// Removes a listener added to a [PushProvider].
+typedef PushUnsubscribe = void Function();
+
+const _tokenKey =
+    StorageKey<String>('com.syzygy.push.deviceToken', StringStorageCodec());
+
+/// Vendor-independent push notifications.
+abstract class PushProvider {
+  /// Asks for permission; `false` without an adapter or on error.
+  Future<bool> requestPermission();
+
+  /// Stores [token] and tells the token listeners.
+  void registerToken(String token);
+
+  /// The registered token, or `null`.
+  String? get deviceToken;
+
+  /// Forgets the token and unregisters with the adapter.
+  Future<void> unregister();
+
+  /// Called with each new token, and with `null` on [unregister].
+  PushUnsubscribe addTokenListener(void Function(String? token) listener);
+
+  /// Called for notifications passed to [handleNotification].
+  PushUnsubscribe addReceivedListener(
+      void Function(NotificationPayload payload) listener);
+
+  /// Called for taps. The latest tap that arrived before any tap listener is
+  /// delivered once to the first one.
+  PushUnsubscribe addTapListener(
+      void Function(NotificationPayload payload) listener);
+
+  /// Parses [raw] and delivers it to the received listeners.
+  NotificationPayload handleNotification(Object? raw);
+
+  /// Parses [raw] and delivers it to the tap listeners.
+  NotificationPayload handleNotificationTap(Object? raw);
+}
+
+/// [PushProvider] driven by an app-supplied [PushPlatformAdapter].
+///
+/// With a [StorageProvider] the device token is kept under
+/// `com.syzygy.push.deviceToken` until [unregister].
+class AdapterPushProvider implements PushProvider {
+  final PushPlatformAdapter? _adapter;
+  final LoggerProtocol? _logger;
+  final StorageProvider? _storage;
+  late final Future<void> _restored;
+  Future<void> _writes = Future<void>.value();
+  bool _tokenChanged = false;
+
+  final _tokenListeners = <void Function(String?)>[];
+  final _receivedListeners = <void Function(NotificationPayload)>[];
+  final _tapListeners = <void Function(NotificationPayload)>[];
+  NotificationPayload? _pendingTap;
+  String? _token;
+  int _generation = 0;
+
+  /// Creates an [AdapterPushProvider] and starts restoring the stored token.
+  AdapterPushProvider({
+    PushPlatformAdapter? adapter,
+    StorageProvider? storage,
+    LoggerProtocol? logger,
+  })  : _adapter = adapter,
+        _storage = storage,
+        _logger = logger {
+    _restored = _restore();
+  }
+
+  /// Completes when the stored token has been read.
+  Future<void> restore() => _restored;
+
+  /// Completes when all pending storage writes have finished.
+  Future<void> flush() => _writes;
+
+  Future<void> _restore() async {
+    try {
+      final stored = await _storage?.get<String>(_tokenKey);
+      // A token registered or removed meanwhile wins.
+      if (!_tokenChanged) _token = stored;
+    } catch (e) {
+      _logger?.error('PushProvider: could not restore the token', error: e);
+    }
+  }
+
+  void _write(Future<void> Function(StorageProvider storage) write) {
+    final storage = _storage;
+    if (storage == null) return;
+    _writes = _writes.then((_) => write(storage)).catchError((Object e) {
+      _logger?.error('PushProvider: storage write failed', error: e);
+    });
+  }
 
   @override
-  Future<bool> requestPermission() async => true;
+  Future<bool> requestPermission() async {
+    final adapter = _adapter;
+    if (adapter == null) return false;
+    final generation = _generation;
+    final bool granted;
+    try {
+      granted = await adapter.requestPermission();
+    } catch (e) {
+      _logger?.error('PushProvider: permission request failed', error: e);
+      return false;
+    }
+    if (!granted) return false;
+    try {
+      final token = await adapter.getToken();
+      // Skip if unregister() was called while waiting.
+      if (token != null && generation == _generation) registerToken(token);
+    } catch (e) {
+      _logger?.error('PushProvider: could not get the device token', error: e);
+    }
+    return true;
+  }
 
   @override
-  void registerToken(String deviceToken) => _deviceToken = deviceToken;
+  void registerToken(String token) {
+    _token = token;
+    _tokenChanged = true;
+    _write((storage) => storage.set<String>(token, _tokenKey));
+    _emit<String?>(_tokenListeners, token);
+  }
 
   @override
-  void unregisterToken() => _deviceToken = null;
+  String? get deviceToken => _token;
 
   @override
-  String? get deviceToken => _deviceToken;
+  Future<void> unregister() async {
+    _generation++;
+    _token = null;
+    _tokenChanged = true;
+    _write((storage) => storage.remove<String>(_tokenKey));
+    _pendingTap = null;
+    _emit<String?>(_tokenListeners, null);
+    try {
+      await _adapter?.unregister();
+    } catch (e) {
+      _logger?.error('PushProvider: unregister failed', error: e);
+    }
+  }
 
   @override
-  Stream<NotificationPayload> get onNotification => _controller.stream;
+  PushUnsubscribe addTokenListener(void Function(String? token) listener) =>
+      _add(_tokenListeners, listener);
 
   @override
-  void handleNotification(NotificationPayload payload) =>
-      _controller.add(payload);
+  PushUnsubscribe addReceivedListener(
+          void Function(NotificationPayload payload) listener) =>
+      _add(_receivedListeners, listener);
 
-  /// Closes the underlying stream controller.
-  void dispose() => _controller.close();
+  @override
+  PushUnsubscribe addTapListener(
+      void Function(NotificationPayload payload) listener) {
+    final unsubscribe = _add(_tapListeners, listener);
+    final pending = _pendingTap;
+    if (pending != null) {
+      _pendingTap = null;
+      _emit(_tapListeners, pending);
+    }
+    return unsubscribe;
+  }
+
+  @override
+  NotificationPayload handleNotification(Object? raw) {
+    final payload = NotificationPayload.fromRaw(raw);
+    _emit(_receivedListeners, payload);
+    return payload;
+  }
+
+  @override
+  NotificationPayload handleNotificationTap(Object? raw) {
+    final payload = NotificationPayload.fromRaw(raw);
+    if (_tapListeners.isEmpty) {
+      _pendingTap = payload;
+    } else {
+      _emit(_tapListeners, payload);
+    }
+    return payload;
+  }
+
+  /// Removes all listeners.
+  void dispose() {
+    _tokenListeners.clear();
+    _receivedListeners.clear();
+    _tapListeners.clear();
+  }
+
+  static PushUnsubscribe _add<V>(
+      List<void Function(V)> listeners, void Function(V) listener) {
+    // A wrapper, so that each handle removes only its own registration.
+    void entry(V value) => listener(value);
+    listeners.add(entry);
+    return () => listeners.remove(entry);
+  }
+
+  void _emit<V>(List<void Function(V)> listeners, V value) {
+    for (final listener in listeners.toList()) {
+      try {
+        listener(value);
+      } catch (e) {
+        _logger?.error('PushProvider: listener failed', error: e);
+      }
+    }
+  }
 }

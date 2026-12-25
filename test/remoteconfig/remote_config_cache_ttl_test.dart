@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:syzygy_foundation_flutter/syzygy_foundation_flutter.dart';
 import 'package:syzygy_services_flutter/syzygy_services_flutter.dart';
+import 'package:syzygy_services_flutter/testing.dart';
 import 'package:test/test.dart';
 
 import '../helpers/fake_http_client.dart';
@@ -157,9 +158,9 @@ void main() {
         responseBody: {'key': 'value'},
         statusCode: 500,
       );
-      // maxRetries=1 so it does not loop on server errors.
+      // maxRetries=0 so it does not loop on server errors.
       final provider = NetworkRemoteConfigProvider(
-        client: HttpNetworkClient(client: http, maxRetries: 1),
+        client: HttpNetworkClient(client: http, maxRetries: 0),
         configUrl: url,
         cacheTtlSeconds: 3600,
       );
@@ -198,7 +199,7 @@ void main() {
         statusCode: 503,
       );
       final provider = NetworkRemoteConfigProvider(
-        client: HttpNetworkClient(client: http, maxRetries: 1),
+        client: HttpNetworkClient(client: http, maxRetries: 0),
         configUrl: configUrl,
         logger: logger,
       );

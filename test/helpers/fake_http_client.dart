@@ -116,6 +116,18 @@ class FakeHttpClientRequest implements HttpClientRequest {
   FakeHttpClientRequest(this._response);
 
   @override
+  bool followRedirects = true;
+
+  @override
+  int contentLength = -1;
+
+  @override
+  Future<HttpClientResponse> get done async => _response;
+
+  @override
+  void abort([Object? exception, StackTrace? stackTrace]) {}
+
+  @override
   HttpHeaders get headers => _hdrs;
 
   @override
