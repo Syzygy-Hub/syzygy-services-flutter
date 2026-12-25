@@ -122,4 +122,4 @@ push.handleNotification(NotificationPayload.alert(title: 'Test', body: 'body'));
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT. Copyright (c) 2026 [Ayush Kumar Sethi](https://github.com/aks5686). See [LICENSE](LICENSE).

@@ -32,3 +32,17 @@ coverage/
 
 # Symbols
 app.*.symbols
+
+# Syzygy required entries
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+.vscode/
+.idea/
+*.iml
+*.swo
+*~
+local.properties
+.swiftpm/
+xcuserdata/
