@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:syzygy_foundation_flutter/syzygy_foundation_flutter.dart';
 import 'package:syzygy_services_flutter/syzygy_services_flutter.dart';
+import 'package:syzygy_services_flutter/testing.dart';
 import 'package:test/test.dart';
 
 import '../helpers/fake_http_client.dart';
@@ -57,27 +58,26 @@ void main() {
     const url = 'https://example.com/api';
 
     test('retry fires correct number of times on persistent failure', () async {
-      // Server always returns 500; maxRetries=3 means 3 total attempts.
+      // Server always returns 500, which is retried.
       final http = _CountingHttpClient(
         [FakeHttpClientResponse(500, [])],
       );
       final client = HttpNetworkClient(
         client: http,
         maxRetries: 3,
-        timeout: const Duration(seconds: 5),
+        backoffClock: RecordingBackoffClock().call,
       );
 
       await expectLater(
         () => client.execute(
           const NetworkRequest(url: url, method: NetworkMethod.get),
         ),
-        throwsA(isA<HttpNetworkError>()
-            .having((e) => e.code, 'code', SyzygyErrorCode.serverError)),
+        throwsA(isA<HttpNetworkError>().having(
+            (e) => e.code, 'code', const SyzygyErrorCode('server_error_500'))),
       );
 
-      // 500 is a server error — NOT a retryable code (only timeout/networkUnavailable
-      // trigger retry), so the client throws immediately on the first attempt.
-      expect(http.callCount, 1);
+      // maxRetries=3 → 4 attempts.
+      expect(http.callCount, 4);
     });
 
     test('max retry ceiling enforced on retryable network errors', () async {
@@ -94,7 +94,7 @@ void main() {
       final client = HttpNetworkClient(
         client: customClient,
         maxRetries: 3,
-        timeout: const Duration(milliseconds: 1),
+        backoffClock: RecordingBackoffClock().call,
       );
 
       await expectLater(
@@ -105,8 +105,8 @@ void main() {
             .having((e) => e.code, 'code', SyzygyErrorCode.networkUnavailable)),
       );
 
-      // maxRetries=3: attempt 0, 1, 2 → 3 total calls
-      expect(calls, 3);
+      // maxRetries=3 → 4 attempts
+      expect(calls, 4);
     });
 
     test('retry succeeds when server recovers on Nth attempt', () async {
@@ -121,7 +121,7 @@ void main() {
       final client = HttpNetworkClient(
         client: customClient,
         maxRetries: 3,
-        timeout: const Duration(milliseconds: 1),
+        backoffClock: RecordingBackoffClock().call,
       );
 
       final response = await client.execute(
@@ -160,9 +160,8 @@ void main() {
         throwsA(isA<HttpNetworkError>()),
       );
 
-      // maxRetries=3 → attempt 0 (delay), attempt 1 (delay), attempt 2 (throws)
-      // → 2 delays recorded.
-      expect(recorder.durations, hasLength(2));
+      // maxRetries=3 → a delay before each of the 3 retries.
+      expect(recorder.durations, hasLength(3));
       // attempt 0: jitter in [0, min(8000, 500*2^0)] = [0, 500]
       expect(recorder.durations[0].inMilliseconds,
           inInclusiveRange(0, kBackoffBaseMs));
@@ -207,22 +206,22 @@ void main() {
 
       // attempt 0 → jitter in [0, min(8000, 500*2^0)] = [0, 500]
       // attempt 1 → jitter in [0, min(8000, 500*2^1)] = [0, 1000]
-      // attempt 2 → exhausted, throws (no third delay)
-      expect(recorder.durations, hasLength(2));
+      // attempt 2 → jitter in [0, 2000]
+      expect(recorder.durations, hasLength(3));
       expect(recorder.durations[0].inMilliseconds,
           inInclusiveRange(0, kBackoffBaseMs));
       expect(recorder.durations[1].inMilliseconds,
           inInclusiveRange(0, kBackoffBaseMs * 2));
     });
 
-    test('no delay fired when maxRetries=1 (single attempt)', () async {
+    test('no delay fired when maxRetries=0 (single attempt)', () async {
       final recorder = RecordingBackoffClock();
 
       final client = HttpNetworkClient(
         client: _ThrowingHttpClient(
           onOpen: () => throw const SocketException('fail'),
         ),
-        maxRetries: 1,
+        maxRetries: 0,
         backoffClock: recorder.call,
       );
 
@@ -233,11 +232,11 @@ void main() {
         throwsA(isA<HttpNetworkError>()),
       );
 
-      // maxRetries=1 means attempt 0 is the final attempt — no delay before it.
+      // The first attempt is the only one.
       expect(recorder.durations, isEmpty);
     });
 
-    test('exactly maxRetries-1 delays fired for persistent failure', () async {
+    test('exactly maxRetries delays fired for persistent failure', () async {
       final recorder = RecordingBackoffClock();
       const retries = 5;
 
@@ -256,7 +255,7 @@ void main() {
         throwsA(isA<HttpNetworkError>()),
       );
 
-      expect(recorder.durations, hasLength(retries - 1));
+      expect(recorder.durations, hasLength(retries));
     });
 
     test('canonical backoff bounds: attempt N in [0, min(cap, base*2^N)]',
@@ -278,9 +277,8 @@ void main() {
         throwsA(isA<HttpNetworkError>()),
       );
 
-      // 4 delays for maxRetries=5 (attempts 0..3 each get a delay before next attempt)
-      expect(recorder.durations, hasLength(4));
-      final caps = [500, 1000, 2000, 4000]; // min(8000, 500*2^n) for n=0..3
+      expect(recorder.durations, hasLength(5));
+      final caps = [500, 1000, 2000, 4000, 8000]; // min(8000, 500*2^n)
       for (var i = 0; i < recorder.durations.length; i++) {
         expect(
             recorder.durations[i].inMilliseconds, inInclusiveRange(0, caps[i]),
@@ -288,11 +286,11 @@ void main() {
       }
     });
 
-    test('no delay fired when server error (non-retryable 500)', () async {
+    test('no delay fired for a non-retried status (501)', () async {
       final recorder = RecordingBackoffClock();
 
       final client = HttpNetworkClient(
-        client: FakeHttpClient(statusCode: 500, body: []),
+        client: FakeHttpClient(statusCode: 501, body: []),
         maxRetries: 3,
         backoffClock: recorder.call,
       );
@@ -304,7 +302,7 @@ void main() {
         throwsA(isA<HttpNetworkError>()),
       );
 
-      // 500 is not retryable — no delays should be recorded.
+      // 501 is not retried.
       expect(recorder.durations, isEmpty);
     });
   });

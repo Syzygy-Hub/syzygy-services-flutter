@@ -29,25 +29,27 @@ void main() {
     test('execute throws NetworkError with serverError code on 500', () async {
       final fakeHttp = FakeHttpClient(statusCode: 500, body: []);
       // maxRetries=1 so it does not loop forever in test.
-      final client = HttpNetworkClient(client: fakeHttp, maxRetries: 1);
+      final client = HttpNetworkClient(client: fakeHttp, maxRetries: 0);
 
       await expectLater(
         () => client.execute(const NetworkRequest(
             url: 'https://example.com', method: NetworkMethod.post)),
-        throwsA(isA<HttpNetworkError>()
-            .having((e) => e.code, 'code', SyzygyErrorCode.serverError)),
+        throwsA(isA<HttpNetworkError>().having(
+            (e) => e.code, 'code', const SyzygyErrorCode('server_error_500'))),
       );
     });
 
-    test('client error (4xx) is returned without throwing', () async {
-      final fakeHttp = FakeHttpClient(statusCode: 404, body: []);
+    test('client error (4xx) throws with status, headers and body', () async {
+      final fakeHttp = FakeHttpClient(statusCode: 404, body: [110, 111]);
       final client = HttpNetworkClient(client: fakeHttp);
-      final response = await client.execute(
-        const NetworkRequest(
-            url: 'https://example.com', method: NetworkMethod.get),
+      await expectLater(
+        client.get('https://example.com/?token=secret'),
+        throwsA(isA<HttpNetworkError>()
+            .having((e) => e.code, 'code', SyzygyErrorCode.notFound)
+            .having((e) => e.statusCode, 'statusCode', 404)
+            .having((e) => e.body, 'body', [110, 111]).having(
+                (e) => e.message, 'message', 'HTTP 404')),
       );
-      expect(response.isClientError, isTrue);
-      expect(response.statusCode, 404);
     });
 
     test('interceptor is called before request is dispatched', () async {
@@ -73,8 +75,7 @@ void main() {
     });
 
     test('convenience POST sets body and returns success', () async {
-      final fakeHttp =
-          FakeHttpClient(statusCode: 200, body: utf8.encode('{}'));
+      final fakeHttp = FakeHttpClient(statusCode: 200, body: utf8.encode('{}'));
       final client = HttpNetworkClient(client: fakeHttp);
       final res = await client.post('https://example.com', body: {'x': 1});
       expect(res.isSuccess, isTrue);

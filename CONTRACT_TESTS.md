@@ -1,118 +1,51 @@
 # Syzygy Services — Contract Tests Reference
 
-This document defines the canonical set of behaviour assertions every Syzygy Services
-implementation must satisfy. It serves as the source of truth for cross-platform contract
-compliance.
+Behaviour this repository tests, by test file. Only tests that exist are listed.
+The shared cross-platform cases are in the Hub's
+`engineering/conformance/services.json`; their IDs are noted here.
 
-## How to use this document
+## Auth — `test/auth/`
+- `refresh-form`, plus JSON encoding, `client_id` and extra parameters
+- `refresh-keeps-token`, rotated refresh token, numeric and string `expires_in`
+- `refresh-401` (400 and 401); `refresh-503`, `refresh-offline`, 403, 408, 429,
+  non-2xx and unreadable bodies keep the token
+- `refresh-single-flight`, `refresh-signout`, `authenticate` during a refresh
+- Refresh not configured changes nothing
+- A 3xx from refresh is not followed and keeps the token
+- Restore, the 3.0.0 stored shape, calls made before restore, write order,
+  failed writes
+- `jwt-base64url`, biometric adapter
 
-Each section lists the minimum test cases required per module. Tests marked ✅ are already
-implemented in this repo's test suite; tests marked 🔲 are not yet implemented.
+## Networking — `test/networking/`
+- `retry-get`, `retry-post`, `retry-post-key`, `retry-zero`, `retry-501`,
+  `http-422`, retried statuses, backoff bounds, `Retry-After`
+- Dispose and cancellation
+- `authz-allowed`, `authz-other`, `authz-http`, `authz-wildcard`,
+  `authz-suffix`, `authz-401`, expired and changed tokens, redirects
+- Local server: request format, redirects, timeouts, dropped body, app
+  `HttpClient` left open, refresh request
+- Log redaction
 
----
+## WebSocket — `test/websocket/` (local server)
+- Text and binary, failed and timed-out handshake, send while disconnected
+- `ws-disconnect`, reconnect and its limit, concurrent and replaced `connect()`,
+  handshake headers, dispose
+- In-memory double
 
-## Networking
+## Persistence — `test/persistence/`
+- Typed round trip, decode failure, `clear()` scope, missing adapter, adapter
+  failures
 
-| Test | Status |
-|------|--------|
-| Successful GET request returns 200 body | ✅ |
-| Retries on 5xx responses up to maxRetries | ✅ |
-| Does NOT retry on 4xx responses | ✅ |
-| Retry delays use injected BackoffClock (not real sleep) | ✅ |
-| Recovers on Nth attempt after N-1 failures | ✅ |
-| Logger receives request method, URL, headers (Authorization stripped) | ✅ |
-| Logger receives response status, body size, elapsed time | ✅ |
-| dispose() cancels in-flight requests | ✅ |
-| dispose() is idempotent | ✅ |
+## Push — `test/pushnotifications/`
+- `push-apns`, `push-fcm`, `push-cold-tap`, flat and malformed payloads,
+  permission, token and its persistence, listeners
 
-## Persistence
+## Remote config — `test/remoteconfig/`
+- `config-types`, cache TTL, failed and non-object fetch, removed and null keys
 
-| Test | Status |
-|------|--------|
-| Stores and retrieves a value by key | ✅ |
-| Returns null for missing key | ✅ |
-| Type mismatch throws StateError with key name, stored type, requested type | ✅ |
-| Secure storage stores and retrieves | ✅ |
+## Analytics, crash reporting — `test/analytics/`, `test/crashreporting/`
+- `redact-keys` behaviour (nested properties, console output), session IDs,
+  breadcrumb buffer
 
-## Auth
-
-| Test | Status |
-|------|--------|
-| Initial state is unauthenticated | ✅ |
-| setToken() transitions to authenticated | ✅ |
-| clearTokens() transitions to unauthenticated | ✅ |
-| refresh() POSTs to refreshEndpoint, updates stored tokens | ✅ |
-| refresh() on expired JWT auto-refreshes before request | ✅ |
-| refresh() failure transitions to unauthenticated | ✅ |
-| canUseBiometric() returns false on stub | ✅ |
-| authenticateWithBiometric() returns unauthenticated on stub | ✅ |
-
-## FileManagement
-
-| Test | Status |
-|------|--------|
-| Writes and reads a file | ✅ |
-| Returns null for missing file | ✅ |
-| Deletes a file | ✅ |
-
-## PushNotifications
-
-| Test | Status |
-|------|--------|
-| Registers for notifications without throwing | ✅ |
-| NotificationPayload.alert() creates correct payload | ❌ (test not yet implemented) |
-| NotificationPayload.silent() creates correct payload | ❌ (test not yet implemented) |
-
-## DeviceServices
-
-| Test | Status |
-|------|--------|
-| deviceId() returns consistent UUID across calls | ✅ |
-| deviceId() is stored under key "syzygy.device.uuid" | ✅ |
-
-## RemoteConfig
-
-| Test | Status |
-|------|--------|
-| fetchConfig() returns values | ✅ |
-| Cache hit: second fetch within TTL does not call network | ✅ |
-| Cache miss: fetch after TTL calls network | ✅ |
-
-## Analytics
-
-| Test | Status |
-|------|--------|
-| track() records event | ✅ |
-| Session ID injected into every event | ✅ |
-| reset() regenerates session ID | ✅ |
-
-## CrashReporting
-
-| Test | Status |
-|------|--------|
-| recordCrash() records crash | ✅ |
-| leaveBreadcrumb() records breadcrumb | ✅ |
-| Breadcrumb buffer limited to 20 | ✅ |
-| clearBreadcrumbs() empties buffer | ✅ |
-| Breadcrumbs included in crash record | ✅ |
-
-## WebSocket
-
-| Test | Status |
-|------|--------|
-| Connects successfully | ✅ |
-| Sends and receives text messages | ✅ |
-| binaryMessages stream accessible via abstract class type | ✅ |
-| sendBytes() emits to binary stream | ✅ |
-| dispose() closes connection | ✅ |
-| dispose() is idempotent | ✅ |
-
-## Idempotency Tests
-
-| Module | Scenario | Status |
-|--------|----------|--------|
-| networking | `dispose()` called twice does not throw | ✅ |
-| websocket | `disconnect()` called before `connect()` does not throw | ✅ |
-| websocket | `disconnect()` called twice does not throw | ✅ |
-| auth | `signOut()` called when already signed out does not throw | ✅ |
-| persistence | `clear()` called on empty store does not throw | ✅ |
+## Device and files — `test/deviceservices/`, `test/filemanagement/`
+- Stable device ID, app version, file operations

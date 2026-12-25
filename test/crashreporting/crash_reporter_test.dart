@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:syzygy_services_flutter/syzygy_services_flutter.dart';
+import 'package:syzygy_services_flutter/testing.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -126,5 +129,26 @@ void main() {
     test('recordFatal does not throw (stub)', () {
       expect(() => inMemory.recordFatal(Error()), returnsNormally);
     });
+  });
+
+  test('console output redacts metadata, breadcrumbs, user and error URLs', () {
+    final printed = <String>[];
+    runZoned(
+      () {
+        ConsoleCrashReporter()
+          ..setUserContext(userId: 'u-77', email: 'a@b.co')
+          ..setCustomKey('X-API-Key', 'k-1')
+          ..leaveBreadcrumb('GET https://h/p?token=t-1',
+              metadata: {'refresh_token': 'r-1', 'screen': 'home'})
+          ..recordError('failed https://h/p?password=p-1');
+      },
+      zoneSpecification: ZoneSpecification(
+          print: (self, parent, zone, line) => printed.add(line)),
+    );
+    final output = printed.join();
+    for (final secret in ['u-77', 'a@b.co', 'k-1', 't-1', 'r-1', 'p-1']) {
+      expect(output, isNot(contains(secret)));
+    }
+    expect(output, contains('home'));
   });
 }
