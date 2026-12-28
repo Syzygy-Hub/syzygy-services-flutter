@@ -2,6 +2,8 @@ import 'dart:io';
 
 import 'package:syzygy_foundation_flutter/syzygy_foundation_flutter.dart';
 
+import '../internal/redaction_policy.dart';
+
 const _deviceIdKey =
     StorageKey<String>('syzygy.device.uuid', StringStorageCodec());
 
@@ -60,7 +62,7 @@ class IoDeviceProvider implements DeviceProvider {
       await _storage.set<String>(id, _deviceIdKey);
     } catch (e) {
       _logger?.error('IoDeviceProvider: could not save the device ID',
-          error: e);
+          error: redactError(e));
     }
     return id;
   }

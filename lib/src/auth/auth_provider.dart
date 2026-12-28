@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:syzygy_foundation_flutter/syzygy_foundation_flutter.dart';
 
+import '../internal/redaction_policy.dart';
 import '../networking/authenticated_client.dart';
 import '../networking/network_client.dart';
 import '../persistence/secure_storage.dart';
@@ -106,7 +107,7 @@ class TokenAuthProvider implements AuthProvider {
       _setState(_stateFor(token));
     } catch (e) {
       _logger?.error('TokenAuthProvider: could not restore the token',
-          error: e);
+          error: redactError(e));
     }
   }
 

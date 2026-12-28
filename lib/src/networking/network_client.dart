@@ -345,11 +345,12 @@ class HttpNetworkClient implements NetworkClientProtocol {
             metadata: metadata);
       } else {
         logger?.error('NetworkClient ← ERROR $url',
-            error: HttpNetworkError.fromResponse(response), metadata: metadata);
+            error: redactError(HttpNetworkError.fromResponse(response)),
+            metadata: metadata);
       }
       return response;
     } on SyzygyError catch (e) {
-      logger?.error('NetworkClient ← FAILED $url', error: e);
+      logger?.error('NetworkClient ← FAILED $url', error: redactError(e));
       rethrow;
     } finally {
       timer.cancel();

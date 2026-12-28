@@ -36,7 +36,7 @@ class ConsoleAnalyticsProvider implements ServicesAnalyticsProvider {
       'session_id': AnalyticsValue.string(_sessionId),
       ...event.properties,
     });
-    _log('[Analytics] event=${event.name} props=$properties '
+    _log('[Analytics] event=${redactText(event.name)} props=$properties '
         'ts=${event.timestamp.millisecondsSinceEpoch}');
   }
 

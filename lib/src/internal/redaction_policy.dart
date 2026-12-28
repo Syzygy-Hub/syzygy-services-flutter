@@ -70,6 +70,8 @@ final _separators = RegExp('[-_]');
 final _urlEnd = RegExp('[\\s"\'<>]');
 final _schemeChar = RegExp('[a-zA-Z0-9+.-]');
 final _letter = RegExp('[a-zA-Z]');
+final _nameStart = RegExp('[;?]');
+final _authorityEnd = RegExp('[/?#]');
 
 String _normalise(String key) => key.toLowerCase().replaceAll(_separators, '');
 
@@ -107,14 +109,15 @@ String redactText(String text) {
   return out.toString();
 }
 
-/// Redacts userinfo, the fragment and sensitive query values of [url].
+/// Redacts userinfo, the fragment and sensitive query values of [url], in
+/// linear time.
 String redactUrl(String url) {
-  var rest = url;
+  var rest = _hideUserInfo(url);
   var fragment = '';
   var query = '';
   final hash = rest.indexOf('#');
   if (hash >= 0) {
-    if (hash < rest.length - 1) fragment = '#$kRedacted';
+    fragment = hash < rest.length - 1 ? '#$kRedacted' : '#';
     rest = rest.substring(0, hash);
   }
   final question = rest.indexOf('?');
@@ -122,24 +125,40 @@ String redactUrl(String url) {
     query = '?${rest.substring(question + 1).split('&').map(_pair).join('&')}';
     rest = rest.substring(0, question);
   }
-  final scheme = rest.indexOf('://');
-  if (scheme >= 0) {
-    final start = scheme + 3;
-    var end = rest.indexOf('/', start);
-    if (end < 0) end = rest.length;
-    final at = rest.substring(start, end).lastIndexOf('@');
-    if (at >= 0) {
-      rest =
-          '${rest.substring(0, start)}$kRedacted${rest.substring(start + at)}';
-    }
-  }
   return '$rest$query$fragment';
 }
 
+/// Hides everything before the last `@` of the authority, which runs from `://`
+/// to the first `/`, `?` or `#`.
+String _hideUserInfo(String url) {
+  final scheme = url.indexOf('://');
+  if (scheme < 0) return url;
+  final start = scheme + 3;
+  var end = url.indexOf(_authorityEnd, start);
+  if (end < 0) end = url.length;
+  final at = url.substring(start, end).lastIndexOf('@');
+  if (at < 0) return url;
+  return '${url.substring(0, start)}$kRedacted${url.substring(start + at)}';
+}
+
+/// Redacts one `&`-separated part of a query. A name also starts after `;` or a
+/// further `?`; a hidden value runs to the end of the part.
 String _pair(String pair) {
-  final equals = pair.indexOf('=');
-  if (equals < 0) return pair;
-  final name = pair.substring(0, equals);
+  var start = 0;
+  while (true) {
+    final next = pair.indexOf(_nameStart, start);
+    final end = next < 0 ? pair.length : next;
+    final part = pair.substring(start, end);
+    final equals = part.indexOf('=');
+    if (equals >= 0 && _isSensitiveParameter(part.substring(0, equals))) {
+      return '${pair.substring(0, start + equals + 1)}$kRedacted';
+    }
+    if (next < 0) return pair;
+    start = next + 1;
+  }
+}
+
+bool _isSensitiveParameter(String name) {
   String decoded;
   try {
     decoded = Uri.decodeQueryComponent(name);
@@ -147,9 +166,23 @@ String _pair(String pair) {
     decoded = name;
   }
   return isSensitiveKey(decoded) ||
-          _sensitiveQueryKeys.contains(_normalise(decoded))
-      ? '$name=$kRedacted'
-      : pair;
+      _sensitiveQueryKeys.contains(_normalise(decoded));
+}
+
+/// What to give a logger for [error]: the error itself, or its redacted text
+/// when it, or an error under it, holds something to hide.
+Object redactError(Object error) {
+  Object? current = error;
+  // Bounded, in case errors wrap each other in a circle.
+  for (var depth = 0; current != null && depth < 8; depth++) {
+    final text = '$current';
+    final message = current is SyzygyError ? current.message : '';
+    if (redactText(text) != text || redactText(message) != message) {
+      return redactText('$error');
+    }
+    current = current is SyzygyError ? current.underlyingError : null;
+  }
+  return error;
 }
 
 Map<String, String> redactMap(Map<String, String> map) =>

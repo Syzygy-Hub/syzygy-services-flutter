@@ -17,7 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - `refresh()` returns after the new token is written, and a rejection after the old one is removed
 - A failed token write is logged without the error's text
-- Redacting long text takes linear time
+- Redacting long text takes linear time, and gives the same output as the other platforms: `;` also starts a query name, and an empty `#` is kept
+- Error messages given to the logger, and event names, are redacted too
 
 ### Documentation
 - What the biometric check does not protect

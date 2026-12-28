@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:syzygy_foundation_flutter/syzygy_foundation_flutter.dart';
 
 import '../internal/config_values.dart';
+import '../internal/redaction_policy.dart';
 
 /// Abstract contract for remote configuration.
 ///
@@ -120,7 +121,8 @@ class NetworkRemoteConfigProvider
     } catch (e) {
       // Only Syzygy errors are printed: others can include the URL.
       final reason = e is SyzygyError ? e.message : '${e.runtimeType}';
-      _logger?.warning('RemoteConfigProvider: fetch failed — $reason');
+      _logger?.warning(
+          'RemoteConfigProvider: fetch failed — ${redactText(reason)}');
     }
   }
 

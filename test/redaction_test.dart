@@ -56,15 +56,58 @@ void main() {
     expect(redactText('a://b://c?pwd=1'), 'a://b://c?pwd=<redacted>');
   });
 
+  group('the pairs of the shared specification', () {
+    // Input, then output; null means unchanged.
+    const pairs = <String, String?>{
+      'https://user:pw@h.test/p': 'https://<redacted>@h.test/p',
+      'https://a@b@h.test/': 'https://<redacted>@h.test/',
+      'https://h.test/a@b?x=1': null,
+      'https://h.test?email=a@b.com': 'https://h.test?email=<redacted>',
+      'https://h.test/p?token=abc&page=2':
+          'https://h.test/p?token=<redacted>&page=2',
+      'https://h.test/p?ids=1,2&key=k1&sig=s1':
+          'https://h.test/p?ids=1,2&key=<redacted>&sig=<redacted>',
+      'https://h.test/p?a=1;token=x': 'https://h.test/p?a=1;token=<redacted>',
+      'https://h.test/p?access%5Ftoken=x':
+          'https://h.test/p?access%5Ftoken=<redacted>',
+      'https://h.test/p?q=a+b&flag': null,
+      'https://h.test/#/cb?token=x': 'https://h.test/#<redacted>',
+      'https://h.test/#': null,
+      'Failed GET https://h.test/p?api_key=abc (500)':
+          'Failed GET https://h.test/p?api_key=<redacted> (500)',
+      '"https://h.test/p?password=a,b}c" done':
+          '"https://h.test/p?password=<redacted>" done',
+      'from https://a.test/?otp=1 to wss://u@b.test/x':
+          'from https://a.test/?otp=<redacted> to wss://<redacted>@b.test/x',
+      '1https://h.test/?token=x': '1https://h.test/?token=<redacted>',
+      'no url: token=abc': null,
+    };
+    for (final MapEntry(:key, :value) in pairs.entries) {
+      test(key, () {
+        final expected = value ?? key;
+        expect(redactText(key), expected);
+        // Those that are one URL, as the request logger sees them.
+        if (key.startsWith('https://')) expect(redactUrl(key), expected);
+      });
+    }
+  });
+
+  test('a name starts after ?, & or ;', () {
+    expect(redactUrl('https://h?token=a;page=2&q=1'),
+        'https://h?token=<redacted>&q=1');
+    expect(redactUrl('https://h?next=/p?token=x'),
+        'https://h?next=/p?token=<redacted>');
+  });
+
   group('linear time on 100,000 characters', () {
     final inputs = {
-      for (final unit in ['a', 'a?', '?a', 'a://', '@'])
+      for (final unit in ['a', 'a?', '?a', 'a://', '@', 'a;', '?a;'])
         unit: unit * (100000 ~/ unit.length),
       'https:// and letters': 'https://${'a' * 99992}',
     };
     for (final entry in inputs.entries) {
       test(entry.key, () {
-        expect(entry.value.length, 100000);
+        expect(entry.value.length, inInclusiveRange(99999, 100000));
         for (final run in [redactText, redactUrl]) {
           final watch = Stopwatch()..start();
           run(entry.value);
