@@ -1,3 +1,5 @@
+import 'package:syzygy_foundation_flutter/syzygy_foundation_flutter.dart';
+
 import '../internal/redaction_policy.dart';
 
 /// A breadcrumb left before a crash for additional context.
@@ -15,8 +17,9 @@ class Breadcrumb {
   Breadcrumb({
     required this.message,
     Map<String, String>? metadata,
+    TimeProvider timeProvider = const SystemTimeProvider(),
   })  : metadata = metadata ?? const {},
-        timestampMs = DateTime.now().millisecondsSinceEpoch;
+        timestampMs = timeProvider.now().millisecondsSinceEpoch;
 
   @override
   String toString() => 'Breadcrumb(msg=${redactText(message)}, '

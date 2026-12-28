@@ -1,3 +1,5 @@
+import 'package:syzygy_foundation_flutter/syzygy_foundation_flutter.dart';
+
 import '../crashreporting/crash_reporter.dart';
 import '../internal/redaction_policy.dart';
 
@@ -9,6 +11,12 @@ const _kMaxBreadcrumbs = 20;
 /// Printed values are redacted. Metadata is also kept in memory so tests can
 /// inspect it.
 class ConsoleCrashReporter implements CrashReporter {
+  final TimeProvider _timeProvider;
+
+  /// Creates a [ConsoleCrashReporter]; [timeProvider] stamps breadcrumbs.
+  ConsoleCrashReporter({TimeProvider timeProvider = const SystemTimeProvider()})
+      : _timeProvider = timeProvider;
+
   final Map<String, String> _metadata = {};
   final List<Breadcrumb> _breadcrumbs = [];
   String? _userId;
@@ -65,7 +73,8 @@ class ConsoleCrashReporter implements CrashReporter {
     if (_breadcrumbs.length >= _kMaxBreadcrumbs) {
       _breadcrumbs.removeAt(0);
     }
-    _breadcrumbs.add(Breadcrumb(message: message, metadata: metadata));
+    _breadcrumbs.add(Breadcrumb(
+        message: message, metadata: metadata, timeProvider: _timeProvider));
   }
 
   @override
@@ -77,6 +86,13 @@ class ConsoleCrashReporter implements CrashReporter {
 /// Keeps the last [_kMaxBreadcrumbs] (20) breadcrumbs in a circular buffer.
 /// Breadcrumbs are included in the recorded crash reports for inspection.
 class InMemoryCrashReporter implements CrashReporter {
+  final TimeProvider _timeProvider;
+
+  /// Creates a [InMemoryCrashReporter]; [timeProvider] stamps breadcrumbs.
+  InMemoryCrashReporter(
+      {TimeProvider timeProvider = const SystemTimeProvider()})
+      : _timeProvider = timeProvider;
+
   final Map<String, String> _metadata = {};
   final List<Breadcrumb> _breadcrumbs = [];
   String? _userId;
@@ -136,7 +152,8 @@ class InMemoryCrashReporter implements CrashReporter {
     if (_breadcrumbs.length >= _kMaxBreadcrumbs) {
       _breadcrumbs.removeAt(0);
     }
-    _breadcrumbs.add(Breadcrumb(message: message, metadata: metadata));
+    _breadcrumbs.add(Breadcrumb(
+        message: message, metadata: metadata, timeProvider: _timeProvider));
   }
 
   @override

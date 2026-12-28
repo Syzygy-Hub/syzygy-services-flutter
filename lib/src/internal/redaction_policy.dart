@@ -25,20 +25,87 @@ const _sensitiveKeys = {
   'uid',
   'traits',
   'sessionid',
+  'passwd',
+  'pwd',
+  'passcode',
+  'pin',
+  'otp',
+  'apisecret',
+  'apitoken',
+  'authtoken',
+  'sessiontoken',
+  'bearertoken',
+  'privatetoken',
+  'privatekey',
+  'secretkey',
+  'secretaccesskey',
+  'accesskey',
+  'csrftoken',
+  'xcsrftoken',
+  'xauthtoken',
+  'devicetoken',
+  'pushtoken',
+  'fcmtoken',
+  'codeverifier',
+  'clientassertion',
+  'assertion',
+  'xgoogapikey',
+  'subscriptionkey',
+  'ocpapimsubscriptionkey',
+  'signature',
+  'xamzsignature',
+  'xamzsecuritytoken',
+  'xamzcredential',
+  'cardnumber',
+  'creditcard',
+  'cvv',
+  'cvc',
+  'ssn',
 };
 
-final _separators = RegExp('[-_]');
-final _embeddedUrl = RegExp('[a-zA-Z][a-zA-Z0-9+.-]*://[^\\s"\'<>]+');
+// Sensitive as URL query parameters only: too common as other names.
+const _sensitiveQueryKeys = {'key', 'sig'};
 
-bool isSensitiveKey(String key) =>
-    _sensitiveKeys.contains(key.toLowerCase().replaceAll(_separators, ''));
+final _separators = RegExp('[-_]');
+final _urlEnd = RegExp('[\\s"\'<>]');
+final _schemeChar = RegExp('[a-zA-Z0-9+.-]');
+final _letter = RegExp('[a-zA-Z]');
+
+String _normalise(String key) => key.toLowerCase().replaceAll(_separators, '');
+
+bool isSensitiveKey(String key) => _sensitiveKeys.contains(_normalise(key));
 
 String redact(String key, String value) =>
     isSensitiveKey(key) ? kRedacted : redactText(value);
 
-/// Redacts every URL embedded in [text].
-String redactText(String text) =>
-    text.replaceAllMapped(_embeddedUrl, (m) => redactUrl(m[0]!));
+/// Redacts every URL embedded in [text], in linear time.
+///
+/// A regular expression for `scheme://rest` rescans long runs of letters from
+/// every position, so this looks for each `://` and reads outwards from it.
+String redactText(String text) {
+  final out = StringBuffer();
+  var copied = 0;
+  for (var colon = text.indexOf('://');
+      colon >= 0;
+      colon = text.indexOf('://', colon + 3)) {
+    if (colon < copied) continue; // Inside the previous URL.
+    var start = -1; // The first letter of the scheme.
+    for (var i = colon - 1; i >= copied && _schemeChar.hasMatch(text[i]); i--) {
+      if (_letter.hasMatch(text[i])) start = i;
+    }
+    if (start < 0) continue;
+    final matches = _urlEnd.allMatches(text, colon + 3).iterator;
+    final end = matches.moveNext() ? matches.current.start : text.length;
+    if (end == colon + 3) continue;
+    out
+      ..write(text.substring(copied, start))
+      ..write(redactUrl(text.substring(start, end)));
+    copied = end;
+  }
+  if (copied == 0) return text;
+  out.write(text.substring(copied));
+  return out.toString();
+}
 
 /// Redacts userinfo, the fragment and sensitive query values of [url].
 String redactUrl(String url) {
@@ -79,7 +146,10 @@ String _pair(String pair) {
   } catch (_) {
     decoded = name;
   }
-  return isSensitiveKey(decoded) ? '$name=$kRedacted' : pair;
+  return isSensitiveKey(decoded) ||
+          _sensitiveQueryKeys.contains(_normalise(decoded))
+      ? '$name=$kRedacted'
+      : pair;
 }
 
 Map<String, String> redactMap(Map<String, String> map) =>

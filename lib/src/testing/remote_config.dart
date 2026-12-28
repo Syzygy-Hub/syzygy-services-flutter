@@ -12,6 +12,7 @@ class InMemoryRemoteConfigProvider
     implements RemoteConfigProvider {
   final Map<String, Object?> _defaults;
   final Map<String, Object?> _remote;
+  final TimeProvider _timeProvider;
   SyzygyTimestamp? _lastFetchTime;
 
   /// Creates an [InMemoryRemoteConfigProvider].
@@ -21,7 +22,9 @@ class InMemoryRemoteConfigProvider
   InMemoryRemoteConfigProvider({
     Map<String, Object?> defaults = const {},
     Map<String, Object?> remoteValues = const {},
-  })  : _defaults = Map.of(defaults),
+    TimeProvider timeProvider = const SystemTimeProvider(),
+  })  : _timeProvider = timeProvider,
+        _defaults = Map.of(defaults),
         _remote = Map.of(remoteValues) {
     values.addAll(_defaults);
   }
@@ -30,7 +33,7 @@ class InMemoryRemoteConfigProvider
   Future<void> fetch() async {
     await Future<void>.delayed(Duration.zero); // async boundary
     replaceValues(_defaults, _remote);
-    _lastFetchTime = SyzygyTimestamp.now();
+    _lastFetchTime = _timeProvider.now();
   }
 
   @override

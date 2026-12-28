@@ -35,6 +35,9 @@ class TokenAuthProvider implements AuthProvider {
   /// [TokenRefreshNotConfiguredError].
   final TokenRefreshConfig? refreshConfig;
 
+  /// The clock that token expiry is read from and compared with.
+  final TimeProvider timeProvider;
+
   NetworkClientProtocol? _refreshClient;
   final bool _ownsRefreshClient;
 
@@ -62,6 +65,7 @@ class TokenAuthProvider implements AuthProvider {
     NetworkClientProtocol? refreshClient,
     BiometricAuthenticator? biometrics,
     LoggerProtocol? logger,
+    this.timeProvider = const SystemTimeProvider(),
   })  : _storage = storage ?? SecureStorageProvider(logger: logger),
         _refreshClient = refreshClient,
         _ownsRefreshClient = refreshClient == null,
@@ -124,6 +128,10 @@ class TokenAuthProvider implements AuthProvider {
 
   /// Refreshes the access token; concurrent calls share one request.
   ///
+  /// Returns only after the new token has been written to storage (a failed
+  /// write is logged and the token is still returned). A rejection is thrown
+  /// only after the old token has been removed.
+  ///
   /// Throws [TokenRefreshNotConfiguredError] without a config or refresh token
   /// (nothing changes), [FoundationCancelledError] after [signOut], and
   /// [TokenRefreshFailedError] otherwise. Only HTTP 400 and 401 delete the
@@ -167,6 +175,9 @@ class TokenAuthProvider implements AuthProvider {
       final error = _failure(e);
       if (error.statusCode == 400 || error.statusCode == 401) {
         _clear();
+        await _writes;
+        final newer = _token; // Signed in again while removing.
+        if (newer != null) return newer;
       } else {
         _setState(_stateFor(token));
       }
@@ -177,6 +188,9 @@ class TokenAuthProvider implements AuthProvider {
     _token = next;
     _setState(_stateFor(next));
     _persist(next);
+    await _writes;
+    // A sign-out or sign-in during the write wins.
+    if (generation != _generation) return _superseded();
     return next;
   }
 
@@ -239,8 +253,8 @@ class TokenAuthProvider implements AuthProvider {
           rotated is String && rotated.isNotEmpty ? rotated : refreshToken,
       expiresAt: seconds == null || !seconds.isFinite
           ? null
-          : SyzygyTimestamp(
-              DateTime.now().millisecondsSinceEpoch + (seconds * 1000).round()),
+          : SyzygyTimestamp(timeProvider.now().millisecondsSinceEpoch +
+              (seconds * 1000).round()),
     );
   }
 
@@ -269,12 +283,13 @@ class TokenAuthProvider implements AuthProvider {
     await _restored;
     final token = _token;
     if (token == null) throw const FoundationAuthError();
-    if (isTokenExpired(token)) return refresh();
+    if (isTokenExpired(token, timeProvider)) return refresh();
     return token;
   }
 
-  static AuthState _stateFor(AuthToken token) =>
-      isTokenExpired(token) ? AuthExpired(token) : Authenticated(token);
+  AuthState _stateFor(AuthToken token) => isTokenExpired(token, timeProvider)
+      ? AuthExpired(token)
+      : Authenticated(token);
 
   void _clear() {
     _token = null;
@@ -298,7 +313,9 @@ class TokenAuthProvider implements AuthProvider {
 
   void _write(Future<void> Function() write) {
     _writes = _writes.then((_) => write()).catchError((Object e) {
-      _logger?.error('TokenAuthProvider: storage write failed', error: e);
+      // The error itself is left out: it can contain the token.
+      _logger?.error('TokenAuthProvider: storage write failed',
+          metadata: {'type': '${e.runtimeType}'});
     });
   }
 
@@ -316,6 +333,11 @@ class TokenAuthProvider implements AuthProvider {
     }
   }
 
+  /// Shows the app's biometric prompt and returns its yes or no.
+  ///
+  /// This check does not encrypt or bind the stored token, and a rooted,
+  /// jailbroken or modified app can bypass it: the server must verify anything
+  /// sensitive. See [BiometricAuthenticator].
   @override
   Future<bool> authenticateWithBiometric(String reason) async {
     final biometrics = _biometrics;

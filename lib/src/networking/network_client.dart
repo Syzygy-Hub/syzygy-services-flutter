@@ -170,6 +170,9 @@ class HttpNetworkClient implements NetworkClientProtocol {
   /// are never logged.
   final LoggerProtocol? logger;
 
+  /// Times the requests in the logs; a [Stopwatch] is used without one.
+  final TimeProvider? timeProvider;
+
   final _disposedSignal = Completer<void>();
   final _inFlight = <void Function()>{};
 
@@ -186,6 +189,7 @@ class HttpNetworkClient implements NetworkClientProtocol {
     List<RequestInterceptor>? interceptors,
     BackoffClock? backoffClock,
     this.logger,
+    this.timeProvider,
   })  : assert(client == null || transport == null,
             'Pass either client or transport, not both.'),
         _transport = transport ??
@@ -327,13 +331,13 @@ class HttpNetworkClient implements NetworkClientProtocol {
       'headers': redactMap(request.headers).toString(),
       'body_size': '${request.body?.length ?? 0}',
     });
-    final stopwatch = Stopwatch()..start();
+    final elapsed = _startTiming();
     try {
       final response = await Future.any(
           [_exchange(request, abort.future, follow), stopped.future]);
       final metadata = {
         'status': '${response.statusCode}',
-        'elapsed_ms': '${stopwatch.elapsedMilliseconds}',
+        'elapsed_ms': '${elapsed()}',
         'body_size': '${response.data.length}',
       };
       if (response.isSuccess) {
@@ -351,6 +355,17 @@ class HttpNetworkClient implements NetworkClientProtocol {
       timer.cancel();
       _inFlight.remove(cancel);
     }
+  }
+
+  /// Returns a function giving the milliseconds since this call.
+  int Function() _startTiming() {
+    final clock = timeProvider;
+    if (clock == null) {
+      final stopwatch = Stopwatch()..start();
+      return () => stopwatch.elapsedMilliseconds;
+    }
+    final start = clock.now();
+    return () => clock.since(start).inMilliseconds;
   }
 
   /// Sends [request] and follows the redirects that are safe to follow.

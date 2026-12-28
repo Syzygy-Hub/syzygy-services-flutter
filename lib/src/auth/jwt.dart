@@ -6,7 +6,10 @@ import 'package:syzygy_foundation_flutter/syzygy_foundation_flutter.dart';
 ///
 /// The payload is base64url, with or without padding. A token that is not a
 /// readable JWT, or has no `exp`, is not considered expired.
-bool jwtIsExpired(String token) {
+bool jwtIsExpired(
+  String token, {
+  TimeProvider timeProvider = const SystemTimeProvider(),
+}) {
   final parts = token.split('.');
   if (parts.length < 2) return false;
   try {
@@ -16,12 +19,16 @@ bool jwtIsExpired(String token) {
     final raw = json['exp'];
     final exp = raw is num ? raw : num.tryParse('$raw');
     if (exp == null || !exp.isFinite) return false;
-    return DateTime.now().millisecondsSinceEpoch >= exp * 1000;
+    return timeProvider.now().millisecondsSinceEpoch >= exp * 1000;
   } on FormatException {
     return false;
   }
 }
 
 /// `expiresAt` decides when present, otherwise the JWT `exp` claim.
-bool isTokenExpired(AuthToken token) =>
-    token.expiresAt != null ? token.isExpired : jwtIsExpired(token.accessToken);
+bool isTokenExpired(AuthToken token, TimeProvider timeProvider) {
+  final expiresAt = token.expiresAt;
+  return expiresAt != null
+      ? expiresAt < timeProvider.now()
+      : jwtIsExpired(token.accessToken, timeProvider: timeProvider);
+}

@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.5.7] - 2026-12-28
+
+### Added
+- `ReportedConnectivityProvider`, `PollingConnectivityProvider` and `urlConnectivityCheck`
+- A Foundation `timeProvider` wherever the time is read: token expiry, remote config age, breadcrumbs, screen views and elapsed time in network logs
+- More keys are redacted (and dropped as headers on cross-origin redirects), for example `pin`, `otp`, `private_key` and `cvv`; `key` and `sig` in URL queries
+
+### Fixed
+- `refresh()` returns after the new token is written, and a rejection after the old one is removed
+- A failed token write is logged without the error's text
+- Redacting long text takes linear time
+
+### Documentation
+- What the biometric check does not protect
+
 ## [3.5.0] - 2026-12-25
 
 ### Added

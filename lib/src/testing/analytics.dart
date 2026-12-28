@@ -9,13 +9,17 @@ const _isRelease = bool.fromEnvironment('dart.vm.product');
 /// sensitive values redacted. It prints nothing in release builds.
 class ConsoleAnalyticsProvider implements ServicesAnalyticsProvider {
   String _sessionId;
+  final TimeProvider _timeProvider;
 
   /// Output sink — defaults to [print].
   final void Function(String) _logger;
 
   /// Creates a [ConsoleAnalyticsProvider] with a random session ID.
-  ConsoleAnalyticsProvider({void Function(String)? logger})
-      : _sessionId = SyzygyID.generate<ConsoleAnalyticsProvider>().rawValue,
+  ConsoleAnalyticsProvider({
+    void Function(String)? logger,
+    TimeProvider timeProvider = const SystemTimeProvider(),
+  })  : _timeProvider = timeProvider,
+        _sessionId = SyzygyID.generate<ConsoleAnalyticsProvider>().rawValue,
         // ignore: avoid_print
         _logger = logger ?? print;
 
@@ -51,6 +55,7 @@ class ConsoleAnalyticsProvider implements ServicesAnalyticsProvider {
       {Map<String, AnalyticsValue> properties = const {}}) {
     track(AnalyticsEvent(
       name: 'screen_view',
+      timestamp: _timeProvider.now(),
       properties: {
         'screen': AnalyticsValue.string(screenName),
         ...properties,
@@ -63,13 +68,18 @@ class ConsoleAnalyticsProvider implements ServicesAnalyticsProvider {
 /// tests.
 class InMemoryAnalyticsProvider implements ServicesAnalyticsProvider {
   String _sessionId;
+  final TimeProvider _timeProvider;
   final List<AnalyticsEvent> events = [];
   final Map<String, Map<String, AnalyticsValue>> _userProperties = {};
   final List<String> screenViews = [];
 
   /// Creates an [InMemoryAnalyticsProvider] with an auto-generated session ID.
-  InMemoryAnalyticsProvider()
-      : _sessionId = SyzygyID.generate<InMemoryAnalyticsProvider>().rawValue;
+  ///
+  /// [timeProvider] stamps screen views.
+  InMemoryAnalyticsProvider({
+    TimeProvider timeProvider = const SystemTimeProvider(),
+  })  : _timeProvider = timeProvider,
+        _sessionId = SyzygyID.generate<InMemoryAnalyticsProvider>().rawValue;
 
   @override
   String get sessionId => _sessionId;
@@ -106,6 +116,7 @@ class InMemoryAnalyticsProvider implements ServicesAnalyticsProvider {
     screenViews.add(screenName);
     track(AnalyticsEvent(
       name: 'screen_view',
+      timestamp: _timeProvider.now(),
       properties: {
         'screen': AnalyticsValue.string(screenName),
         ...properties,

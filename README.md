@@ -1,4 +1,4 @@
-[![Flutter](https://img.shields.io/badge/Flutter-Dart-02569B?style=flat&logo=flutter&logoColor=white)](https://flutter.dev) [![Dart](https://img.shields.io/badge/Dart-%3E%3D3.0-0175C2?style=flat&logo=dart&logoColor=white)](https://dart.dev) [![CI](https://img.shields.io/github/actions/workflow/status/Syzygy-Hub/syzygy-services-flutter/ci.yml?label=ci&style=flat)](https://github.com/Syzygy-Hub/syzygy-services-flutter/actions/workflows/ci.yml) [![Version](https://img.shields.io/badge/version-3.5.0-D85A30?style=flat)](https://github.com/Syzygy-Hub/syzygy-services-flutter/releases) [![License](https://img.shields.io/badge/License-MIT-green?style=flat)](LICENSE)
+[![Flutter](https://img.shields.io/badge/Flutter-Dart-02569B?style=flat&logo=flutter&logoColor=white)](https://flutter.dev) [![Dart](https://img.shields.io/badge/Dart-%3E%3D3.0-0175C2?style=flat&logo=dart&logoColor=white)](https://dart.dev) [![CI](https://img.shields.io/github/actions/workflow/status/Syzygy-Hub/syzygy-services-flutter/ci.yml?label=ci&style=flat)](https://github.com/Syzygy-Hub/syzygy-services-flutter/actions/workflows/ci.yml) [![Version](https://img.shields.io/badge/version-3.5.7-D85A30?style=flat)](https://github.com/Syzygy-Hub/syzygy-services-flutter/releases) [![License](https://img.shields.io/badge/License-MIT-green?style=flat)](LICENSE)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Syzygy-Hub/.github/main/brand/assets/banners/syzygy-banner-dark-1200.png">
@@ -23,12 +23,40 @@ Concrete I/O service implementations for the Syzygy Flutter ecosystem — networ
 | `analytics` | `ServicesAnalyticsProvider` | your SDK | `ConsoleAnalyticsProvider`, `InMemoryAnalyticsProvider` |
 | `crashreporting` | `CrashReporter` | your SDK | `ConsoleCrashReporter`, `InMemoryCrashReporter` |
 | `websocket` | `WebSocketProvider` | `DartWebSocketProvider` | `InMemoryWebSocketProvider` |
+| `connectivity` | `ConnectivityProvider` | `ReportedConnectivityProvider`, `PollingConnectivityProvider` | |
+
+Everything that reads the time accepts a Foundation `timeProvider`; the system
+clock is the default.
+
+## Online/offline
+
+This package has no native detector. Report states from your own, or poll.
+
+```dart
+void connectivity() {
+  // Your detector (for example connectivity_plus) calls report.
+  final reported = ReportedConnectivityProvider()
+    ..report(ConnectivityState.connected);
+
+  // Or ask a URL of yours every 30 s (at least 1 s). Any HTTP status is online.
+  final polling = PollingConnectivityProvider(
+    urlConnectivityCheck('https://api.example.com/health'),
+  );
+  polling.stateStream.listen((state) {/* current state, then changes */});
+  polling.refresh(); // check now
+
+  reported.dispose();
+  polling.dispose();
+}
+```
+
+On the web give `urlConnectivityCheck` your own `HttpTransport`.
 
 ## Installation
 
 ```yaml
 dependencies:
-  syzygy_services_flutter: ^3.5.0
+  syzygy_services_flutter: ^3.5.7
 ```
 
 ## Requirements
@@ -142,6 +170,11 @@ class LocalAuthBiometrics implements BiometricAuthenticator {
 
 Pass it as `TokenAuthProvider(biometrics: ...)` and add the platform setup the
 library asks for (`NSFaceIDUsageDescription` on iOS).
+
+**Limits.** Biometrics here are a yes/no check inside the app. They do not
+encrypt or bind the stored token, and a rooted, jailbroken or modified app can
+bypass them, so your server must verify anything sensitive. Which biometrics
+count is decided by your adapter.
 
 ## Certificate pinning and your own HTTP client
 
