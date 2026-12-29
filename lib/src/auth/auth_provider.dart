@@ -49,6 +49,7 @@ class TokenAuthProvider implements AuthProvider {
   /// Bumped by [authenticate] and [signOut]; older results are discarded.
   int _generation = 0;
   Future<AuthToken>? _inFlight;
+
   Future<void> _writes = Future<void>.value();
   late final Future<void> _restored;
   bool _disposed = false;
@@ -177,8 +178,11 @@ class TokenAuthProvider implements AuthProvider {
       if (error.statusCode == 400 || error.statusCode == 401) {
         _clear();
         await _writes;
-        final newer = _token; // Signed in again while removing.
-        if (newer != null) return newer;
+        if (_token != null) {
+          // Signed in again while removing: hand over the newer token.
+          await _writes;
+          return _superseded();
+        }
       } else {
         _setState(_stateFor(token));
       }

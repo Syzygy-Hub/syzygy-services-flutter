@@ -168,10 +168,14 @@ void main() {
       await HttpNetworkClient().get('${base(server)}/here', headers: {
         'Authorization': 'Bearer t',
         'Cookie': 'c=1',
+        'X-API-Key': 'k',
+        'X-Auth-Token': 'a',
         'x-keep': 'y',
       });
       expect(seen.single.value('authorization'), isNull);
       expect(seen.single.value('cookie'), isNull);
+      expect(seen.single.value('x-api-key'), isNull);
+      expect(seen.single.value('x-auth-token'), isNull);
       expect(seen.single.value('x-keep'), 'y');
     });
 

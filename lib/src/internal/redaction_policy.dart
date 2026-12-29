@@ -96,8 +96,7 @@ String redactText(String text) {
       if (_letter.hasMatch(text[i])) start = i;
     }
     if (start < 0) continue;
-    final matches = _urlEnd.allMatches(text, colon + 3).iterator;
-    final end = matches.moveNext() ? matches.current.start : text.length;
+    final end = _endOfUrl(text, colon + 3);
     if (end == colon + 3) continue;
     out
       ..write(text.substring(copied, start))
@@ -107,6 +106,18 @@ String redactText(String text) {
   if (copied == 0) return text;
   out.write(text.substring(copied));
   return out.toString();
+}
+
+/// Where the URL whose rest starts at [from] ends. A `<redacted>` left by an
+/// earlier pass belongs to it, although `<` otherwise ends a URL.
+int _endOfUrl(String text, int from) {
+  var next = from;
+  while (true) {
+    final end = text.indexOf(_urlEnd, next);
+    if (end < 0) return text.length;
+    if (!text.startsWith(kRedacted, end)) return end;
+    next = end + kRedacted.length;
+  }
 }
 
 /// Redacts userinfo, the fragment and sensitive query values of [url], in
@@ -187,6 +198,28 @@ Object redactError(Object error) {
 
 Map<String, String> redactMap(Map<String, String> map) =>
     map.map((key, value) => MapEntry(key, redact(key, value)));
+
+/// [redactProperties] for values that stay [AnalyticsValue]s.
+Map<String, AnalyticsValue> redactValues(
+  Map<String, AnalyticsValue> properties,
+) =>
+    properties.map(
+      (key, value) => MapEntry(
+        key,
+        isSensitiveKey(key)
+            ? const AnalyticsValue.string(kRedacted)
+            : _redactAnalytics(value),
+      ),
+    );
+
+AnalyticsValue _redactAnalytics(AnalyticsValue value) => switch (value) {
+      AnalyticsString(:final value) => AnalyticsValue.string(redactText(value)),
+      AnalyticsList(:final value) =>
+        AnalyticsValue.list(value.map(_redactAnalytics).toList()),
+      AnalyticsObject(:final value) =>
+        AnalyticsValue.object(redactValues(value)),
+      _ => value,
+    };
 
 /// Redacts analytics properties, including nested objects and lists.
 Map<String, Object?> redactProperties(Map<String, AnalyticsValue> properties) =>

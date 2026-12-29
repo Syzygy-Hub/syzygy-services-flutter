@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [3.5.7] - 2026-12-28
+## [3.5.7] - 2026-12-29
 
 ### Added
 - `ReportedConnectivityProvider`, `PollingConnectivityProvider` and `urlConnectivityCheck`
@@ -19,6 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A failed token write is logged without the error's text
 - Redacting long text takes linear time, and gives the same output as the other platforms: `;` also starts a query name, and an empty `#` is kept
 - Error messages given to the logger, and event names, are redacted too
+- A `refresh()` made after a new sign-in does not join a refresh started for the old token
+- An existing `<redacted>` in a URL inside text is left as it is
+- `InMemoryAnalyticsProvider` stores redacted event names, properties and screen names; `InMemoryCrashReporter` and `ConsoleCrashReporter` store redacted crash data, metadata and breadcrumbs
 
 ### Documentation
 - What the biometric check does not protect
@@ -162,7 +165,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CrashReporter abstract class and console crash logging stub
 - WebSocketProvider abstract class and dart:io WebSocket stub
 
-[Unreleased]: https://github.com/Syzygy-Hub/syzygy-services-flutter/compare/3.5.0...HEAD
+[Unreleased]: https://github.com/Syzygy-Hub/syzygy-services-flutter/compare/3.5.7...HEAD
+[3.5.7]: https://github.com/Syzygy-Hub/syzygy-services-flutter/compare/3.5.0...3.5.7
 [3.5.0]: https://github.com/Syzygy-Hub/syzygy-services-flutter/compare/3.0.0...3.5.0
 [3.0.0]: https://github.com/Syzygy-Hub/syzygy-services-flutter/compare/1.2.0...3.0.0
 [1.2.0]: https://github.com/Syzygy-Hub/syzygy-services-flutter/compare/1.1.0...1.2.0

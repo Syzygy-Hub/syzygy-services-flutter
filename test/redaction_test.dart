@@ -92,6 +92,28 @@ void main() {
     }
   });
 
+  test('redactUrl reads the whole string as one URL', () {
+    expect(redactUrl('https://h.test/p?password=correct horse'),
+        'https://h.test/p?password=<redacted>');
+    expect(redactUrl('https://h.test/p?password="a b"&q=1'),
+        'https://h.test/p?password=<redacted>&q=1');
+  });
+
+  test('an existing <redacted> is left as it is', () {
+    for (final done in [
+      'https://h.test/p?token=<redacted>',
+      'https://<redacted>@h.test/p',
+      'https://h.test/#<redacted>',
+      'GET https://h.test/p?token=<redacted>&a=1 failed',
+      '<https://h.test/p?token=<redacted>>',
+    ]) {
+      expect(redactText(done), done);
+      if (done.startsWith('https')) expect(redactUrl(done), done);
+    }
+    expect(redactText('https://h.test/p?token=<redacted>abc'),
+        'https://h.test/p?token=<redacted>');
+  });
+
   test('a name starts after ?, & or ;', () {
     expect(redactUrl('https://h?token=a;page=2&q=1'),
         'https://h?token=<redacted>&q=1');

@@ -90,6 +90,61 @@ void main() {
     expect(await storage.get(_accessKey), isNull);
   });
 
+  group('while a rejected refresh removes the old token', () {
+    const newer = AuthToken(accessToken: 'a9', refreshToken: 'r9');
+
+    test('a sign-in returns the new token; a later call does not join',
+        () async {
+      final auth = await signedIn();
+      status = 401;
+      final first = auth.refresh();
+      await pumpEventQueue();
+      expect(auth.state, isA<Unauthenticated>());
+      auth.authenticate(newer);
+      status = 200; // The refresh of the new token is accepted.
+      final second = auth.refresh();
+      expect(identical(first, second), isFalse);
+      storage.open.complete();
+      expect((await second).accessToken, 'a2');
+      expect((await first).accessToken, isIn(['a9', 'a2']));
+      expect(await storage.get(_accessKey), 'a2');
+    });
+
+    test('a second call joins and gets the rejection', () async {
+      final auth = await signedIn();
+      status = 401;
+      final first = auth.refresh();
+      final check = expectLater(first, throwsA(isA<TokenRefreshFailedError>()));
+      await pumpEventQueue();
+      expect(identical(first, auth.refresh()), isTrue);
+      storage.open.complete();
+      await check;
+    });
+
+    test('a later sign-in starts its own refresh again', () async {
+      final auth = await signedIn();
+      status = 401;
+      final first = auth.refresh();
+      final check = expectLater(first, throwsA(isA<TokenRefreshFailedError>()));
+      storage.open.complete();
+      await check;
+      status = 200;
+      auth.authenticate(newer);
+      expect((await auth.refresh()).accessToken, 'a2');
+    });
+  });
+
+  test('sign-out then sign-in during a refresh returns the newer token',
+      () async {
+    final auth = await signedIn();
+    final refresh = auth.refresh();
+    auth
+      ..signOut()
+      ..authenticate(const AuthToken(accessToken: 'a9', refreshToken: 'r9'));
+    storage.open.complete();
+    expect((await refresh).accessToken, 'a9');
+  });
+
   test('sign-out during the write wins', () async {
     final auth = await signedIn();
     final refresh = auth.refresh();

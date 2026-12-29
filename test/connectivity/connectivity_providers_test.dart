@@ -122,6 +122,22 @@ void main() {
       expect(calls, 2);
     });
 
+    test('refresh() restarts the wait', () async {
+      var calls = 0;
+      final provider = PollingConnectivityProvider(() {
+        calls++;
+        return true;
+      }, interval: const Duration(seconds: 1));
+      await Future<void>.delayed(const Duration(milliseconds: 600));
+      await provider.refresh();
+      expect(calls, 2);
+      await Future<void>.delayed(const Duration(milliseconds: 700));
+      expect(calls, 2); // The first wait would have ended at 1 s.
+      await Future<void>.delayed(const Duration(milliseconds: 600));
+      expect(calls, 3);
+      provider.dispose();
+    });
+
     test('a check that finishes after dispose changes nothing', () async {
       final gate = Completer<bool>();
       final provider = PollingConnectivityProvider(() => gate.future);
@@ -134,6 +150,14 @@ void main() {
   });
 
   group('urlConnectivityCheck', () {
+    test('a redirect status is online', () async {
+      final transport = FakeTransport((_) => respond(302));
+      expect(
+          await urlConnectivityCheck('https://a.test', transport: transport)(),
+          isTrue);
+      expect(transport.requests, hasLength(1));
+    });
+
     test('sends HEAD; any status is true', () async {
       final transport = FakeTransport((_) => respond(503));
       final check =

@@ -66,6 +66,9 @@ class ConsoleAnalyticsProvider implements ServicesAnalyticsProvider {
 
 /// [ServicesAnalyticsProvider] that stores events in memory — useful for
 /// tests.
+///
+/// Event names, properties and screen names are stored redacted. Traits given
+/// to [identify] are stored as they are.
 class InMemoryAnalyticsProvider implements ServicesAnalyticsProvider {
   String _sessionId;
   final TimeProvider _timeProvider;
@@ -88,10 +91,10 @@ class InMemoryAnalyticsProvider implements ServicesAnalyticsProvider {
   @override
   void track(AnalyticsEvent event) {
     events.add(AnalyticsEvent(
-      name: event.name,
+      name: redactText(event.name),
       properties: {
         'session_id': AnalyticsValue.string(_sessionId),
-        ...event.properties,
+        ...redactValues(event.properties),
       },
       timestamp: event.timestamp,
     ));
@@ -113,7 +116,7 @@ class InMemoryAnalyticsProvider implements ServicesAnalyticsProvider {
   @override
   void trackScreen(String screenName,
       {Map<String, AnalyticsValue> properties = const {}}) {
-    screenViews.add(screenName);
+    screenViews.add(redactText(screenName));
     track(AnalyticsEvent(
       name: 'screen_view',
       timestamp: _timeProvider.now(),
