@@ -67,6 +67,16 @@ const _sensitiveKeys = {
 const _sensitiveQueryKeys = {'key', 'sig'};
 
 final _separators = RegExp('[-_]');
+final _urlFirst = RegExp(r'\s*[a-zA-Z][a-zA-Z0-9+.-]*://');
+// `<type name>: ` or a Dart error's own words, right before a URL. It starts a
+// line or follows another `: `.
+final _errorHeader = RegExp(
+  r'(?<=^|: )(?:(?:[a-zA-Z_$][\w$.]*(?:<[^<>\n]*>)?|Bad state|Invalid argument'
+  r'|Unsupported operation) ?(?:\([^()\n]*\))?:\s+|Assertion failed: ")'
+  r'(?=[a-zA-Z][a-zA-Z0-9+.-]*://)',
+  multiLine: true,
+);
+final _frameLine = RegExp(r'\n(?=[ \t]*(?:#\d|at ))');
 final _urlEnd = RegExp('[\\s"\'<>]');
 final _schemeChar = RegExp('[a-zA-Z0-9+.-]');
 final _letter = RegExp('[a-zA-Z]');
@@ -80,11 +90,18 @@ bool isSensitiveKey(String key) => _sensitiveKeys.contains(_normalise(key));
 String redact(String key, String value) =>
     isSensitiveKey(key) ? kRedacted : redactText(value);
 
+/// Redacts a logged string, in linear time.
+///
+/// Text that starts with a URL, after any white space, is first redacted as one
+/// URL: its values may hold spaces or quotes. Then every URL in it is redacted.
+String redactText(String text) => _redactUrlsIn(
+    _urlFirst.matchAsPrefix(text) == null ? text : redactUrl(text));
+
 /// Redacts every URL embedded in [text], in linear time.
 ///
 /// A regular expression for `scheme://rest` rescans long runs of letters from
 /// every position, so this looks for each `://` and reads outwards from it.
-String redactText(String text) {
+String _redactUrlsIn(String text) {
   final out = StringBuffer();
   var copied = 0;
   for (var colon = text.indexOf('://');
@@ -180,20 +197,48 @@ bool _isSensitiveParameter(String name) {
       _sensitiveQueryKeys.contains(_normalise(decoded));
 }
 
+/// [redactText] for the text of an error, in linear time. A message that starts
+/// with a URL after `<type name>: ` is redacted as a string of its own.
+String redactErrorText(String text) => redactText(_redactMessages(text));
+
+/// [redactErrorText] for a stack trace: a message ends at the first frame.
+String redactTrace(String trace) =>
+    redactText(trace.split(_frameLine).map(_redactMessages).join('\n'));
+
+String _redactMessages(String text) {
+  final starts = [for (final m in _errorHeader.allMatches(text)) m.end];
+  if (starts.isEmpty) return text;
+  final messages = StringBuffer();
+  for (var i = 0; i < starts.length; i++) {
+    final end = i + 1 < starts.length ? starts[i + 1] : text.length;
+    messages.write(redactText(text.substring(starts[i], end)));
+  }
+  // Once more from the first message on, whose value may hold the later ones.
+  return '${text.substring(0, starts.first)}${redactText('$messages')}';
+}
+
 /// What to give a logger for [error]: the error itself, or its redacted text
 /// when it, or an error under it, holds something to hide.
 Object redactError(Object error) {
+  final parts = <String>[];
   Object? current = error;
   // Bounded, in case errors wrap each other in a circle.
   for (var depth = 0; current != null && depth < 8; depth++) {
-    final text = '$current';
-    final message = current is SyzygyError ? current.message : '';
-    if (redactText(text) != text || redactText(message) != message) {
-      return redactText('$error');
-    }
+    parts.add('$current');
+    if (current is SyzygyError) parts.add(current.message);
     current = current is SyzygyError ? current.underlyingError : null;
   }
-  return error;
+  // Innermost first, each on its own: a message that starts with a URL no
+  // longer does so inside the text of the error around it.
+  var text = parts.first;
+  var found = false;
+  for (final part in parts.reversed) {
+    final safe = redactErrorText(part);
+    if (safe == part) continue;
+    found = true;
+    text = text.replaceAll(part, safe);
+  }
+  return found ? redactErrorText(text) : error;
 }
 
 Map<String, String> redactMap(Map<String, String> map) =>

@@ -69,7 +69,7 @@ dependencies:
 
 ### Redaction
 
-Secrets are hidden as `<redacted>` in logged headers and URLs, URLs inside text and error messages, event and screen names, analytics properties and traits, crash metadata and breadcrumbs, by key name (ignoring case, `-` and `_`): passwords, tokens, API keys, cookies, signatures, card and similar fields. In a URL, the userinfo and a non-empty fragment (whole) are hidden, and in query parameters `key` and `sig` are hidden too. Inside text a URL ends at white space, a quote or an angle bracket. An existing `<redacted>` is left as it is.
+Secrets are hidden as `<redacted>` in logged headers and URLs, URLs inside text and error messages, event and screen names, analytics properties and traits, crash metadata and breadcrumbs, by key name (ignoring case, `-` and `_`): passwords, tokens, API keys, cookies, signatures, card and similar fields. In a URL, the userinfo and a non-empty fragment (whole) are hidden, and in query parameters `key` and `sig` are hidden too. Inside text a URL ends at white space, a quote or an angle bracket. Text that starts with a URL is first read as one URL, so a value with spaces or quotes is hidden to its end, with any text after it. The same goes for a message after a type name in error text and stack traces, such as `Exception: https://...`. An existing `<redacted>` is left as it is.
 
 ### Clocks
 

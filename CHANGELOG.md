@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Redacting long text takes linear time, and gives the same output as the other platforms: `;` also starts a query name, and an empty `#` is kept
 - Error messages given to the logger, and event names, are redacted too
 - A `refresh()` made after a new sign-in does not join a refresh started for the old token
+- Logged text that starts with a URL is first redacted as one URL, so a hidden value with spaces or quotes no longer shows its rest; so is a message after a type name in error text and stack traces
 - An existing `<redacted>` in a URL inside text is left as it is
 - `InMemoryAnalyticsProvider` stores redacted event names, properties and screen names; `InMemoryCrashReporter` and `ConsoleCrashReporter` store redacted crash data, metadata and breadcrumbs
 

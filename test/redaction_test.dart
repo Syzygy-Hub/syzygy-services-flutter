@@ -1,3 +1,4 @@
+import 'package:syzygy_foundation_flutter/syzygy_foundation_flutter.dart';
 import 'package:syzygy_services_flutter/src/internal/redaction_policy.dart';
 import 'package:test/test.dart';
 
@@ -99,6 +100,110 @@ void main() {
         'https://h.test/p?password=<redacted>&q=1');
   });
 
+  group('text that starts with a URL', () {
+    // Input, then output; null means unchanged.
+    const pairs = <String, String?>{
+      'https://h.test/p?password=correct horse':
+          'https://h.test/p?password=<redacted>',
+      'https://h.test/p?password=a b&page=2':
+          'https://h.test/p?password=<redacted>&page=2',
+      'https://user:my pass@h.test/p': 'https://<redacted>@h.test/p',
+      'https://a.test/x then https://u:p@b.test/y':
+          'https://a.test/x then https://<redacted>@b.test/y',
+      'https://h.test/p?page=2 returned 500': null,
+      '  https://h.test/?token=a b': '  https://h.test/?token=<redacted>',
+    };
+    for (final MapEntry(:key, :value) in pairs.entries) {
+      test("'$key'", () {
+        final expected = value ?? key;
+        expect(redactText(key), expected);
+        expect(redactText(expected), expected);
+        expect(redactMap({'link': key}), {'link': expected});
+        expect(
+          redactProperties({
+            'deep': AnalyticsValue.object({
+              'list': AnalyticsValue.list([AnalyticsValue.string(key)]),
+            }),
+          }),
+          {
+            'deep': {
+              'list': [expected],
+            },
+          },
+        );
+      });
+    }
+
+    test('any white space may come first, and is kept', () {
+      expect(redactText('\n\t https://h.test/?pin=1 "2'),
+          '\n\t https://h.test/?pin=<redacted>');
+    });
+
+    test('text that starts with anything else is read as before', () {
+      for (final first in ['at ', '"', '1', '(']) {
+        expect(redactText('${first}https://h.test/?pin=1 2'),
+            '${first}https://h.test/?pin=<redacted> 2');
+      }
+    });
+  });
+
+  group('error text with a message that starts with a URL', () {
+    const url = 'https://h.test/?password=correct horse';
+    const clean = 'https://h.test/?password=<redacted>';
+
+    test("Dart's own errors", () {
+      final errors = <Object>[
+        Exception(url),
+        const FormatException(url),
+        const FormatException(url, 'source', 2),
+        StateError(url),
+        ArgumentError(url),
+        ArgumentError.value(1, 'name', url),
+        UnsupportedError(url),
+        UnimplementedError(url),
+        RangeError(url),
+        AssertionError(url),
+      ];
+      for (final error in errors) {
+        final text = '$error';
+        final prefix = text.substring(0, text.indexOf('https'));
+        expect(redactError(error), '$prefix$clean', reason: text);
+      }
+    });
+
+    test('codes, generic types, causes and userinfo', () {
+      expect(redactErrorText('MyError<int>(code): $url'),
+          'MyError<int>(code): $clean');
+      expect(redactErrorText('Outer: failed: Exception: $url'),
+          'Outer: failed: Exception: $clean');
+      expect(
+          redactErrorText('A: https://a.test/x\nCaused by: '
+              'B: https://user:my pass@h.test/p'),
+          'A: https://a.test/x\nCaused by: B: https://<redacted>@h.test/p');
+      expect(redactErrorText('A: https://h.test/?pin=1 B: C: https://x/ 2'),
+          'A: https://h.test/?pin=<redacted>');
+    });
+
+    test('a stack trace keeps its frames', () {
+      expect(redactTrace('Exception: $url\n#0  main (a.dart:1)\n#1  b'),
+          'Exception: $clean\n#0  main (a.dart:1)\n#1  b');
+      expect(redactTrace('E: $url\n    at main\nCaused by: F: $url\n\tat b'),
+          'E: $clean\n    at main\nCaused by: F: $clean\n\tat b');
+    });
+
+    test('other text is unchanged', () {
+      for (final text in [
+        'Exception: https://h.test/p?page=2 returned 500',
+        'Exception: no url',
+      ]) {
+        expect(redactErrorText(text), text);
+        expect(redactTrace(text), text);
+      }
+      expect(redactErrorText('could not open: https://h.test/?pin=1 now'),
+          'could not open: https://h.test/?pin=<redacted> now');
+    });
+  });
+
   test('an existing <redacted> is left as it is', () {
     for (final done in [
       'https://h.test/p?token=<redacted>',
@@ -126,11 +231,32 @@ void main() {
       for (final unit in ['a', 'a?', '?a', 'a://', '@', 'a;', '?a;'])
         unit: unit * (100000 ~/ unit.length),
       'https:// and letters': 'https://${'a' * 99992}',
+      'a token and spaces': 'https://h.test/?token='.padRight(100000),
+      'a token and more URLs':
+          'https://h.test/?token=${'https://' * 12497}'.padRight(100000, 'a'),
+      'a URL and more URLs':
+          'https://h.test/ ${'https:// ' * 11109}'.padRight(100000, 'a'),
+      for (final unit in [
+        'a: ', 'a: https://b?c ', 'a: a<', 'a: a(', '\n ', '\n#0', //
+        'A: https://h.test/?pin=1 ', 'a: b://\n',
+      ])
+        '"${unit.replaceAll('\n', r'\n')}" repeated':
+            (unit * (100000 ~/ unit.length)).padRight(100000),
+      'a type name, a token and spaces':
+          'Exception: https://h.test/?token='.padRight(100000),
+      'https:// repeated': 'https://' * 12500,
+      'spaces, then a URL': 'https://h.test/?token=a'.padLeft(100000),
+      'spaces': ' ' * 100000,
     };
     for (final entry in inputs.entries) {
       test(entry.key, () {
         expect(entry.value.length, inInclusiveRange(99999, 100000));
-        for (final run in [redactText, redactUrl]) {
+        for (final run in [
+          redactText,
+          redactUrl,
+          redactErrorText,
+          redactTrace,
+        ]) {
           final watch = Stopwatch()..start();
           run(entry.value);
           expect(watch.elapsedMilliseconds, lessThan(1000));

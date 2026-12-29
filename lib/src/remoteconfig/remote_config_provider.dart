@@ -122,7 +122,7 @@ class NetworkRemoteConfigProvider
       // Only Syzygy errors are printed: others can include the URL.
       final reason = e is SyzygyError ? e.message : '${e.runtimeType}';
       _logger?.warning(
-          'RemoteConfigProvider: fetch failed — ${redactText(reason)}');
+          'RemoteConfigProvider: fetch failed — ${redactErrorText(reason)}');
     }
   }
 

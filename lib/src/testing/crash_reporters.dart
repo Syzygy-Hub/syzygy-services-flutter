@@ -18,7 +18,7 @@ Breadcrumb _redactedBreadcrumb(String message, Map<String, String>? metadata,
 Map<String, Object?> _report(Object error, StackTrace? stackTrace,
     Map<String, String> metadata, List<Breadcrumb> breadcrumbs) {
   final trace = '${stackTrace ?? ''}';
-  final safeTrace = redactText(trace);
+  final safeTrace = redactTrace(trace);
   return {
     'error': redactError(error),
     'stackTrace':
@@ -59,11 +59,11 @@ class ConsoleCrashReporter implements CrashReporter {
   void _print(String kind, Object error, StackTrace? stackTrace,
       Map<String, String> metadata) {
     // ignore: avoid_print
-    print('[CrashReporter] $kind: ${redactText('$error')}\n'
+    print('[CrashReporter] $kind: ${redactError(error)}\n'
         '  metadata=${redactMap({..._metadata, ...metadata})}\n'
         '  user=${_userId == null ? null : kRedacted}\n'
         '  breadcrumbs=$_breadcrumbs\n'
-        '  ${redactText('${stackTrace ?? ''}')}');
+        '  ${redactTrace('${stackTrace ?? ''}')}');
   }
 
   @override
