@@ -313,6 +313,7 @@ Future<void> wirePush(PushPlatformAdapter adapter) async {
 Future<void> deviceAndConfig(StorageProvider storage) async {
   final device = IoDeviceProvider(storage, appVersion: '1.4.0');
   print(await device.deviceId);
+  print(device.isSimulator); // true on the iOS simulator and Android emulator
 
   final config = NetworkRemoteConfigProvider(
     client: HttpNetworkClient(),

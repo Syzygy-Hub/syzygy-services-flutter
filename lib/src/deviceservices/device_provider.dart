@@ -22,7 +22,7 @@ abstract class DeviceProvider {
   /// The application's version (e.g. `'1.0.0'`), or `'unknown'`.
   String get appVersion;
 
-  /// Whether the app is running inside a simulator / emulator.
+  /// Whether the app is running in the iOS simulator or the Android emulator.
   bool get isSimulator;
 }
 
@@ -74,10 +74,8 @@ class IoDeviceProvider implements DeviceProvider {
   @override
   String get osVersion => Platform.operatingSystemVersion;
 
+  /// On Android the first read starts a short process and waits for it; the
+  /// answer is then kept.
   @override
-  bool get isSimulator => isSimulatorProcess(
-        isIOS: Platform.isIOS,
-        executable: Platform.resolvedExecutable,
-        environment: Platform.environment,
-      );
+  bool get isSimulator => isSimulatorProcess;
 }

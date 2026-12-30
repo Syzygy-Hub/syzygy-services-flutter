@@ -16,7 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - `refresh()` refuses an endpoint that is not `https`, `localhost` included; the token is kept
-- `IoDeviceProvider.isSimulator` is true on the iOS simulator
+- `IoDeviceProvider.isSimulator` is true on the iOS simulator and the Android emulator
 - `refresh()` returns after the new token is written, and a rejection after the old one is removed
 - A failed token write is logged without the error's text
 - Redacting long text takes linear time, and gives the same output as the other platforms: `;` also starts a query name, and an empty `#` is kept

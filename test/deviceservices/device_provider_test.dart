@@ -56,21 +56,50 @@ void main() {
       expect(device.isSimulator, isFalse);
     });
 
-    test('the iOS simulator is known by the path the app runs from', () {
-      bool simulator(String executable, {bool isIOS = true}) =>
-          isSimulatorProcess(
-              isIOS: isIOS, executable: executable, environment: const {});
-
-      // Paths as seen on a simulator (iOS 27) and on a device.
+    group('isSimulator', () {
+      // Values as seen on iOS 27 and Android 17.
+      const app = 'Containers/Bundle/Application/1CF57B25/Runner.app/Runner';
       const onSimulator = '/Users/me/Library/Developer/CoreSimulator/Devices/'
-          'CF5922C5/data/Containers/Bundle/Application/1CF57B25/'
+          'CF5922C5/data/$app';
+      const onPhone = '/private/var/containers/Bundle/Application/1CF57B25/'
           'Runner.app/Runner';
-      expect(simulator(onSimulator), isTrue);
-      expect(
-          simulator('/private/var/containers/Bundle/Application/1CF57B25/'
-              'Runner.app/Runner'),
-          isFalse);
-      expect(simulator(onSimulator, isIOS: false), isFalse);
+      const onAndroid = '/system/bin/app_process64';
+
+      bool ios(String executable) => isSimulator(
+          isIOS: true,
+          executable: executable,
+          environment: const {},
+          androidHardware: null);
+      bool android(String? hardware) => isSimulator(
+          isIOS: false,
+          executable: onAndroid,
+          environment: const {'ANDROID_ROOT': '/system'},
+          androidHardware: hardware);
+
+      test('is true on the iOS simulator', () {
+        expect(ios(onSimulator), isTrue);
+      });
+
+      test('is false on an iPhone', () {
+        expect(ios(onPhone), isFalse);
+      });
+
+      test('is true on the Android emulator', () {
+        expect(android('ranchu\n'), isTrue);
+        expect(android('goldfish'), isTrue);
+      });
+
+      test('is false on an Android phone', () {
+        // Pixel, Snapdragon, Exynos and MediaTek hardware names.
+        for (final name in ['tokay', 'qcom', 's5e9945', 'mt6989']) {
+          expect(android('$name\n'), isFalse, reason: name);
+        }
+      });
+
+      test('is false when the hardware name cannot be read', () {
+        expect(android(null), isFalse);
+        expect(android(''), isFalse);
+      });
     });
   });
 }
