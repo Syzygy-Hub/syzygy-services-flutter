@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [3.5.7] - 2026-12-29
 
+### Changed
+- Minimum Dart raised to 3.9.
+
 ### Added
 - `ReportedConnectivityProvider`, `PollingConnectivityProvider` and `urlConnectivityCheck`
 - A Foundation `timeProvider` wherever the time is read: token expiry, remote config age, breadcrumbs, screen views and elapsed time in network logs

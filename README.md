@@ -21,7 +21,7 @@ Part of the Syzygy cross-platform mobile ecosystem. See the [ecosystem architect
 
 | Platform | Min Version | Package Manager | Status |
 |---|---|---|---|
-| Flutter | Dart 3.0+ | pub.dev | ✅ Supported |
+| Flutter | Dart 3.9+ | pub.dev | ✅ Supported |
 
 ## Requirements
 
