@@ -1,4 +1,5 @@
 import 'package:syzygy_foundation_flutter/syzygy_foundation_flutter.dart';
+import 'package:syzygy_services_flutter/src/internal/simulator.dart';
 import 'package:syzygy_services_flutter/syzygy_services_flutter.dart';
 import 'package:syzygy_services_flutter/testing.dart';
 import 'package:test/test.dart';
@@ -53,6 +54,23 @@ void main() {
     test('isSimulator returns false in test environment', () {
       // In a standard dart test environment the simulator env vars are absent.
       expect(device.isSimulator, isFalse);
+    });
+
+    test('the iOS simulator is known by the path the app runs from', () {
+      bool simulator(String executable, {bool isIOS = true}) =>
+          isSimulatorProcess(
+              isIOS: isIOS, executable: executable, environment: const {});
+
+      // Paths as seen on a simulator (iOS 27) and on a device.
+      const onSimulator = '/Users/me/Library/Developer/CoreSimulator/Devices/'
+          'CF5922C5/data/Containers/Bundle/Application/1CF57B25/'
+          'Runner.app/Runner';
+      expect(simulator(onSimulator), isTrue);
+      expect(
+          simulator('/private/var/containers/Bundle/Application/1CF57B25/'
+              'Runner.app/Runner'),
+          isFalse);
+      expect(simulator(onSimulator, isIOS: false), isFalse);
     });
   });
 }

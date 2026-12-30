@@ -114,6 +114,8 @@ Future<void> example(SecureStoreAdapter keychain) async {
 }
 ```
 
+Tokens are sent over `https` only, in debug builds and to `localhost` too: an `http` request goes out without the token, and `refresh()` refuses an `http` endpoint.
+
 `refresh()` sends `grant_type=refresh_token`. A 400 or 401 signs the user out; any other failure keeps the token. Calls made while a refresh is running share one request. A sign-in or sign-out during it wins: only the calls that joined before the new sign-in get the newer token or `cancelled`. A `refresh()` made after a new sign-in starts its own refresh and does not join the old one. The request never follows a redirect, and `refresh()` returns after the new token has been written to storage, or the rejected one removed.
 
 ### HTTP

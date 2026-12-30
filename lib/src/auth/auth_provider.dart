@@ -136,7 +136,8 @@ class TokenAuthProvider implements AuthProvider {
   ///
   /// Throws [TokenRefreshNotConfiguredError] without a config or refresh token
   /// (nothing changes), [FoundationCancelledError] after [signOut], and
-  /// [TokenRefreshFailedError] otherwise. Only HTTP 400 and 401 delete the
+  /// [TokenRefreshFailedError] otherwise, also for an endpoint that is not
+  /// https. Only HTTP 400 and 401 delete the
   /// stored token. If [authenticate] is called meanwhile, its token is returned.
   @override
   Future<AuthToken> refresh() {
@@ -165,6 +166,9 @@ class TokenAuthProvider implements AuthProvider {
         refreshToken == null ||
         refreshToken.isEmpty) {
       throw const TokenRefreshNotConfiguredError();
+    }
+    if (Uri.tryParse(config.endpoint)?.scheme != 'https') {
+      throw const TokenRefreshFailedError('Refresh endpoint must use https');
     }
     _setState(const Refreshing());
 

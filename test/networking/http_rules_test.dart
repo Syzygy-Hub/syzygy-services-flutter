@@ -20,6 +20,15 @@ class _Copying implements RequestInterceptor {
       );
 }
 
+/// Connects https addresses to the plain test servers.
+class _PlainSockets extends HttpOverrides {
+  @override
+  HttpClient createHttpClient(SecurityContext? context) =>
+      super.createHttpClient(context)
+        ..connectionFactory =
+            (uri, _, __) => Socket.startConnect(uri.host, uri.port);
+}
+
 void main() {
   const url = 'https://api.example.com/x';
 
@@ -118,7 +127,11 @@ void main() {
 
     String base(HttpServer s) => 'http://127.0.0.1:${s.port}';
 
+    // Refresh needs an https address; [_PlainSockets] connects it without TLS.
+    String secure(HttpServer s) => 'https://127.0.0.1:${s.port}';
+
     setUp(() async {
+      HttpOverrides.global = _PlainSockets();
       seen.clear();
       server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       other = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
@@ -130,6 +143,7 @@ void main() {
     });
 
     tearDown(() async {
+      HttpOverrides.global = null;
       await server.close(force: true);
       await other.close(force: true);
     });
@@ -264,7 +278,7 @@ void main() {
                 ? HttpNetworkClient(interceptors: [_Copying()])
                 : null,
             refreshConfig:
-                TokenRefreshConfig(endpoint: '${base(server)}/token'),
+                TokenRefreshConfig(endpoint: '${secure(server)}/token'),
           )..authenticate(
               const AuthToken(accessToken: 'a1', refreshToken: 'r1'));
 
@@ -298,7 +312,7 @@ void main() {
       };
       final auth = TokenAuthProvider(
         storage: InMemoryStorageProvider(),
-        refreshConfig: TokenRefreshConfig(endpoint: '${base(server)}/token'),
+        refreshConfig: TokenRefreshConfig(endpoint: '${secure(server)}/token'),
       )..authenticate(
           const AuthToken(accessToken: 'a1', refreshToken: 'r 1&x'));
       expect((await auth.refresh()).accessToken, 'a2');

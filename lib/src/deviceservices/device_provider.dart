@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:syzygy_foundation_flutter/syzygy_foundation_flutter.dart';
 
 import '../internal/redaction_policy.dart';
+import '../internal/simulator.dart';
 
 const _deviceIdKey =
     StorageKey<String>('syzygy.device.uuid', StringStorageCodec());
@@ -74,7 +75,9 @@ class IoDeviceProvider implements DeviceProvider {
   String get osVersion => Platform.operatingSystemVersion;
 
   @override
-  bool get isSimulator =>
-      Platform.environment.containsKey('SIMULATOR_DEVICE_NAME') ||
-      Platform.environment.containsKey('SIMULATOR_UDID');
+  bool get isSimulator => isSimulatorProcess(
+        isIOS: Platform.isIOS,
+        executable: Platform.resolvedExecutable,
+        environment: Platform.environment,
+      );
 }
