@@ -31,7 +31,7 @@ Part of the Syzygy cross-platform mobile ecosystem. See the [ecosystem architect
 
 ### Dependencies
 
-- [`syzygy_foundation_flutter`](https://pub.dev/packages/syzygy_foundation_flutter) `^3.5.0`
+- [`syzygy_foundation_flutter`](https://pub.dev/packages/syzygy_foundation_flutter) `^3.5.7`
 
 ## Installation
 
