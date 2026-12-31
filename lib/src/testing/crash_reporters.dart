@@ -1,21 +1,51 @@
+import 'package:syzygy_foundation_flutter/syzygy_foundation_flutter.dart';
+
 import '../crashreporting/crash_reporter.dart';
 import '../internal/redaction_policy.dart';
 
 /// Maximum number of breadcrumbs kept in memory.
 const _kMaxBreadcrumbs = 20;
 
+Breadcrumb _redactedBreadcrumb(String message, Map<String, String>? metadata,
+        TimeProvider timeProvider) =>
+    Breadcrumb(
+      message: redactText(message),
+      metadata: metadata == null ? null : redactMap(metadata),
+      timeProvider: timeProvider,
+    );
+
+/// [error] itself when nothing in it needs hiding, else its redacted text.
+Map<String, Object?> _report(Object error, StackTrace? stackTrace,
+    Map<String, String> metadata, List<Breadcrumb> breadcrumbs) {
+  final trace = '${stackTrace ?? ''}';
+  final safeTrace = redactTrace(trace);
+  return {
+    'error': redactError(error),
+    'stackTrace':
+        safeTrace == trace ? stackTrace : StackTrace.fromString(safeTrace),
+    'metadata': redactMap(metadata),
+    'breadcrumbs': List<Breadcrumb>.from(breadcrumbs),
+  };
+}
+
 /// [CrashReporter] that prints events to the console.
 ///
-/// Printed values are redacted. Metadata is also kept in memory so tests can
-/// inspect it.
+/// Printed values are redacted, and so are the metadata and breadcrumbs kept in
+/// memory for tests to inspect.
 class ConsoleCrashReporter implements CrashReporter {
+  final TimeProvider _timeProvider;
+
+  /// Creates a [ConsoleCrashReporter]; [timeProvider] stamps breadcrumbs.
+  ConsoleCrashReporter({TimeProvider timeProvider = const SystemTimeProvider()})
+      : _timeProvider = timeProvider;
+
   final Map<String, String> _metadata = {};
   final List<Breadcrumb> _breadcrumbs = [];
   String? _userId;
   String? _email;
 
-  /// Returns a copy of the currently stored metadata.
-  Map<String, String> get metadata => Map.unmodifiable(_metadata);
+  /// Returns a redacted copy of the currently stored metadata.
+  Map<String, String> get metadata => Map.unmodifiable(redactMap(_metadata));
 
   /// The userId supplied via [setUserContext], or `null`.
   String? get userId => _userId;
@@ -29,11 +59,11 @@ class ConsoleCrashReporter implements CrashReporter {
   void _print(String kind, Object error, StackTrace? stackTrace,
       Map<String, String> metadata) {
     // ignore: avoid_print
-    print('[CrashReporter] $kind: ${redactText('$error')}\n'
+    print('[CrashReporter] $kind: ${redactError(error)}\n'
         '  metadata=${redactMap({..._metadata, ...metadata})}\n'
         '  user=${_userId == null ? null : kRedacted}\n'
         '  breadcrumbs=$_breadcrumbs\n'
-        '  ${redactText('${stackTrace ?? ''}')}');
+        '  ${redactTrace('${stackTrace ?? ''}')}');
   }
 
   @override
@@ -65,18 +95,26 @@ class ConsoleCrashReporter implements CrashReporter {
     if (_breadcrumbs.length >= _kMaxBreadcrumbs) {
       _breadcrumbs.removeAt(0);
     }
-    _breadcrumbs.add(Breadcrumb(message: message, metadata: metadata));
+    _breadcrumbs.add(_redactedBreadcrumb(message, metadata, _timeProvider));
   }
 
   @override
   void clearBreadcrumbs() => _breadcrumbs.clear();
 }
 
-/// [CrashReporter] that stores all reports in memory.
+/// [CrashReporter] that stores all reports in memory, redacted. An error that
+/// holds nothing to hide is stored as it is, else as its redacted text.
 ///
 /// Keeps the last [_kMaxBreadcrumbs] (20) breadcrumbs in a circular buffer.
 /// Breadcrumbs are included in the recorded crash reports for inspection.
 class InMemoryCrashReporter implements CrashReporter {
+  final TimeProvider _timeProvider;
+
+  /// Creates a [InMemoryCrashReporter]; [timeProvider] stamps breadcrumbs.
+  InMemoryCrashReporter(
+      {TimeProvider timeProvider = const SystemTimeProvider()})
+      : _timeProvider = timeProvider;
+
   final Map<String, String> _metadata = {};
   final List<Breadcrumb> _breadcrumbs = [];
   String? _userId;
@@ -88,8 +126,8 @@ class InMemoryCrashReporter implements CrashReporter {
   /// Recorded fatal error entries.
   final List<Map<String, Object?>> fatals = [];
 
-  /// Returns a copy of the currently stored metadata.
-  Map<String, String> get metadata => Map.unmodifiable(_metadata);
+  /// Returns a redacted copy of the currently stored metadata.
+  Map<String, String> get metadata => Map.unmodifiable(redactMap(_metadata));
 
   /// The userId supplied via [setUserContext], or `null`.
   String? get userId => _userId;
@@ -103,23 +141,15 @@ class InMemoryCrashReporter implements CrashReporter {
   @override
   void recordError(Object error,
       {StackTrace? stackTrace, Map<String, String> metadata = const {}}) {
-    errors.add({
-      'error': error,
-      'stackTrace': stackTrace,
-      'metadata': {..._metadata, ...metadata},
-      'breadcrumbs': List<Breadcrumb>.from(_breadcrumbs),
-    });
+    errors.add(
+        _report(error, stackTrace, {..._metadata, ...metadata}, _breadcrumbs));
   }
 
   @override
   void recordFatal(Object error,
       {StackTrace? stackTrace, Map<String, String> metadata = const {}}) {
-    fatals.add({
-      'error': error,
-      'stackTrace': stackTrace,
-      'metadata': {..._metadata, ...metadata},
-      'breadcrumbs': List<Breadcrumb>.from(_breadcrumbs),
-    });
+    fatals.add(
+        _report(error, stackTrace, {..._metadata, ...metadata}, _breadcrumbs));
   }
 
   @override
@@ -136,7 +166,7 @@ class InMemoryCrashReporter implements CrashReporter {
     if (_breadcrumbs.length >= _kMaxBreadcrumbs) {
       _breadcrumbs.removeAt(0);
     }
-    _breadcrumbs.add(Breadcrumb(message: message, metadata: metadata));
+    _breadcrumbs.add(_redactedBreadcrumb(message, metadata, _timeProvider));
   }
 
   @override

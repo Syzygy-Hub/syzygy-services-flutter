@@ -1,4 +1,4 @@
-[![Flutter](https://img.shields.io/badge/Flutter-Dart-02569B?style=flat&logo=flutter&logoColor=white)](https://flutter.dev) [![Dart](https://img.shields.io/badge/Dart-%3E%3D3.0-0175C2?style=flat&logo=dart&logoColor=white)](https://dart.dev) [![CI](https://img.shields.io/github/actions/workflow/status/Syzygy-Hub/syzygy-services-flutter/ci.yml?label=ci&style=flat)](https://github.com/Syzygy-Hub/syzygy-services-flutter/actions/workflows/ci.yml) [![Version](https://img.shields.io/badge/version-3.5.0-D85A30?style=flat)](https://github.com/Syzygy-Hub/syzygy-services-flutter/releases) [![License](https://img.shields.io/badge/License-MIT-green?style=flat)](LICENSE)
+[![Flutter](https://img.shields.io/badge/Flutter-Dart-02569B?style=flat&logo=flutter&logoColor=white)](https://flutter.dev) [![Dart](https://img.shields.io/badge/Dart-%3E%3D3.9-0175C2?style=flat&logo=dart&logoColor=white)](https://dart.dev) [![CI](https://img.shields.io/github/actions/workflow/status/Syzygy-Hub/syzygy-services-flutter/ci.yml?label=ci&style=flat)](https://github.com/Syzygy-Hub/syzygy-services-flutter/actions/workflows/ci.yml) [![Version](https://img.shields.io/badge/version-3.5.7-D85A30?style=flat)](https://github.com/Syzygy-Hub/syzygy-services-flutter/releases) [![License](https://img.shields.io/badge/License-MIT-green?style=flat)](LICENSE)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Syzygy-Hub/.github/main/brand/assets/banners/syzygy-banner-dark-1200.png">
@@ -8,6 +8,48 @@
 # syzygy-services-flutter
 
 Concrete I/O service implementations for the Syzygy Flutter ecosystem — networking, persistence, auth, file management, push notifications, device services, remote config, analytics, crash reporting, and WebSocket.
+
+## About
+
+syzygy-services-flutter is the I/O layer for Syzygy Flutter apps: the concrete implementations of Foundation's contracts for networking, storage, authentication, connectivity and WebSockets, plus files, push notifications, device information and remote config. It depends on Foundation only, never on Core. Every service sits behind an interface, so you can swap it in tests or production.
+
+### Ecosystem
+
+Part of the Syzygy cross-platform mobile ecosystem. See the [ecosystem architecture](https://github.com/Syzygy-Hub/.github/blob/main/engineering/architecture/syzygy-ecosystem.md).
+
+## Platforms
+
+| Platform | Min Version | Package Manager | Status |
+|---|---|---|---|
+| Flutter | Dart 3.9+ | pub.dev | ✅ Supported |
+
+## Requirements
+
+- Dart SDK `>=3.9.0`
+- A pure Dart package. The built-in HTTP transport, WebSocket, file and device
+  services use `dart:io`, so they do not run on the web.
+
+### Dependencies
+
+- [`syzygy_foundation_flutter`](https://pub.dev/packages/syzygy_foundation_flutter) `^3.5.7`
+
+## Installation
+
+```yaml
+dependencies:
+  syzygy_services_flutter: ^3.5.7
+```
+
+## Architecture
+
+**Module structure:**
+
+- `syzygy_services_flutter.dart` — production code; a folder per module
+- `testing.dart` — test doubles
+
+**Depends on:** syzygy-foundation-flutter
+
+**Used by:** apps, such as syzygy-base-flutter
 
 ## Modules
 
@@ -23,25 +65,19 @@ Concrete I/O service implementations for the Syzygy Flutter ecosystem — networ
 | `analytics` | `ServicesAnalyticsProvider` | your SDK | `ConsoleAnalyticsProvider`, `InMemoryAnalyticsProvider` |
 | `crashreporting` | `CrashReporter` | your SDK | `ConsoleCrashReporter`, `InMemoryCrashReporter` |
 | `websocket` | `WebSocketProvider` | `DartWebSocketProvider` | `InMemoryWebSocketProvider` |
+| `connectivity` | `ConnectivityProvider` | `ReportedConnectivityProvider`, `PollingConnectivityProvider` | |
 
-## Installation
+### Redaction
 
-```yaml
-dependencies:
-  syzygy_services_flutter: ^3.5.0
-```
+Secrets are hidden as `<redacted>` in logged headers and URLs, URLs inside text and error messages, event and screen names, analytics properties and traits, crash metadata and breadcrumbs, by key name (ignoring case, `-` and `_`): passwords, tokens, API keys, cookies, signatures, card and similar fields. In a URL, the userinfo and a non-empty fragment (whole) are hidden, and in query parameters `key` and `sig` are hidden too. Inside text a URL ends at white space, a quote or an angle bracket. Text that starts with a URL is first read as one URL, so a value with spaces or quotes is hidden to its end, with any text after it. The same goes for a message after a type name in error text and stack traces, such as `Exception: https://...`. An existing `<redacted>` is left as it is.
 
-## Requirements
+### Clocks
 
-- Dart SDK `>=3.0.0`
-- A pure Dart package. The built-in HTTP transport, WebSocket, file and device
-  services use `dart:io`, so they do not run on the web.
-
-## Dependencies
-
-- [`syzygy_foundation_flutter`](https://pub.dev/packages/syzygy_foundation_flutter) `^3.5.0`
+Whatever Services reads the time for (token expiry, remote config age, crash and breadcrumb timestamps, log timing, in-memory doubles) accepts a Foundation `TimeProvider`, for tests and demos; the system clock is the default. Retry back-off is unaffected.
 
 ## Usage
+
+### Sign-in and token refresh
 
 ```dart
 import 'package:syzygy_foundation_flutter/syzygy_foundation_flutter.dart';
@@ -78,7 +114,11 @@ Future<void> example(SecureStoreAdapter keychain) async {
 }
 ```
 
-### HTTP rules
+Tokens are sent over `https` only, in debug builds and to `localhost` too: an `http` request goes out without the token, and `refresh()` refuses an `http` endpoint.
+
+`refresh()` sends `grant_type=refresh_token`. A 400 or 401 signs the user out; any other failure keeps the token. Calls made while a refresh is running share one request. A sign-in or sign-out during it wins: only the calls that joined before the new sign-in get the newer token or `cancelled`. A `refresh()` made after a new sign-in starts its own refresh and does not join the old one. The request never follows a redirect, and `refresh()` returns after the new token has been written to storage, or the rejected one removed.
+
+### HTTP
 
 - `maxRetries` (default 3, so up to 4 attempts) applies to GET, HEAD, PUT,
   DELETE and requests with an `Idempotency-Key` header, on transport errors,
@@ -86,64 +126,10 @@ Future<void> example(SecureStoreAdapter keychain) async {
 - A numeric `Retry-After` replaces the backoff, capped at 8 s.
 - `NetworkRequest.timeoutSeconds` covers each attempt, including the body.
 - Token refresh is never redirected; a 3xx keeps the token and throws.
-- Redirects lose `Authorization`, `Cookie` and other credential headers when the
-  origin changes.
+- A redirect to another origin drops every header with a sensitive name (see
+  [Redaction](#redaction)), not only `Authorization`.
 
-## Secure storage
-
-Without a `SecureStoreAdapter`, `SecureStorageProvider` (the default for
-`TokenAuthProvider`) keeps values in memory only and logs one warning. To
-persist them, wrap a keychain library in your app, for example
-[`flutter_secure_storage`](https://pub.dev/packages/flutter_secure_storage)
-(not a dependency of this package):
-
-```dart
-class KeychainAdapter implements SecureStoreAdapter {
-  final _storage = const FlutterSecureStorage();
-
-  @override
-  Future<String?> read(String key) => _storage.read(key: key);
-
-  @override
-  Future<void> write(String key, String value) =>
-      _storage.write(key: key, value: value);
-
-  @override
-  Future<void> delete(String key) => _storage.delete(key: key);
-}
-```
-
-Configure the library's iOS accessibility and Android backup exclusion as it
-documents.
-
-## Biometrics
-
-```dart
-// With package:local_auth in your app.
-class LocalAuthBiometrics implements BiometricAuthenticator {
-  LocalAuthBiometrics._(this._auth, this._available);
-
-  final LocalAuthentication _auth;
-  final bool _available;
-
-  static Future<LocalAuthBiometrics> create() async {
-    final auth = LocalAuthentication();
-    return LocalAuthBiometrics._(auth, await auth.canCheckBiometrics);
-  }
-
-  @override
-  bool isAvailable() => _available;
-
-  @override
-  Future<bool> authenticate(String reason) =>
-      _auth.authenticate(localizedReason: reason);
-}
-```
-
-Pass it as `TokenAuthProvider(biometrics: ...)` and add the platform setup the
-library asks for (`NSFaceIDUsageDescription` on iOS).
-
-## Certificate pinning and your own HTTP client
+### Certificate pinning
 
 With `dart:io`, trust only your certificate (or your CA) and pass the client in.
 It is never closed by this package.
@@ -195,9 +181,95 @@ class HttpPackageTransport implements HttpTransport {
 ```
 
 This version ignores `abort`: the caller still gets the timeout, but the request
-runs on. Browser clients follow redirects themselves.
+runs on. Browser clients follow redirects themselves, so this package cannot
+drop headers there.
 
-## WebSocket
+### Secure storage
+
+Without a `SecureStoreAdapter`, `SecureStorageProvider` (the default for
+`TokenAuthProvider`) keeps values in memory only and logs one warning. To
+persist them, wrap a keychain library in your app, for example
+[`flutter_secure_storage`](https://pub.dev/packages/flutter_secure_storage)
+(not a dependency of this package):
+
+```dart
+class KeychainAdapter implements SecureStoreAdapter {
+  final _storage = const FlutterSecureStorage();
+
+  @override
+  Future<String?> read(String key) => _storage.read(key: key);
+
+  @override
+  Future<void> write(String key, String value) =>
+      _storage.write(key: key, value: value);
+
+  @override
+  Future<void> delete(String key) => _storage.delete(key: key);
+}
+```
+
+Configure the library's iOS accessibility and Android backup exclusion as it
+documents.
+
+### Biometrics
+
+```dart
+// With package:local_auth in your app.
+class LocalAuthBiometrics implements BiometricAuthenticator {
+  LocalAuthBiometrics._(this._auth, this._available);
+
+  final LocalAuthentication _auth;
+  final bool _available;
+
+  static Future<LocalAuthBiometrics> create() async {
+    final auth = LocalAuthentication();
+    return LocalAuthBiometrics._(auth, await auth.canCheckBiometrics);
+  }
+
+  @override
+  bool isAvailable() => _available;
+
+  @override
+  Future<bool> authenticate(String reason) =>
+      _auth.authenticate(localizedReason: reason);
+}
+```
+
+Pass it as `TokenAuthProvider(biometrics: ...)` and add the platform setup the
+library asks for (`NSFaceIDUsageDescription` on iOS).
+
+**Limits:**
+
+- It is a yes/no check inside the app.
+- It does not encrypt or bind the stored token.
+- A rooted, jailbroken or modified app can bypass it.
+- The server must verify anything sensitive.
+- Which biometrics count is decided by your adapter.
+
+### Online or offline
+
+This package has no native detector. Report states from your own, or poll.
+
+```dart
+void connectivity() {
+  // Your detector (for example connectivity_plus) calls report.
+  final reported = ReportedConnectivityProvider()
+    ..report(ConnectivityState.connected);
+
+  // Or ask a URL of yours, 30 s (at least 1 s) after each check ends.
+  // Any HTTP status is online; redirects are not followed.
+  final polling = PollingConnectivityProvider(
+    urlConnectivityCheck('https://api.example.com/health'),
+  );
+  polling.stateStream.listen((state) {/* current state, then changes */});
+  polling.refresh(); // check now and restart the wait
+
+  reported.dispose();
+  polling.dispose();
+}
+```
+
+### WebSocket
 
 ```dart
 Future<void> chat() async {
@@ -215,7 +287,7 @@ Future<void> chat() async {
 }
 ```
 
-## Push Notifications
+### Push notifications
 
 `AdapterPushProvider` handles permission, token, payload parsing and tap
 routing. Delivery comes from your app through `PushPlatformAdapter`.
@@ -234,6 +306,44 @@ Future<void> wirePush(PushPlatformAdapter adapter) async {
   await push.requestPermission();
 }
 ```
+
+### Device and remote config
+
+```dart
+Future<void> deviceAndConfig(StorageProvider storage) async {
+  final device = IoDeviceProvider(storage, appVersion: '1.4.0');
+  print(await device.deviceId);
+  print(device.isSimulator); // true on the iOS simulator and Android emulator
+
+  final config = NetworkRemoteConfigProvider(
+    client: HttpNetworkClient(),
+    configUrl: 'https://example.com/config.json',
+    defaults: const {'limit': 10},
+  );
+  await config.fetch();
+  print(config.getInt('limit'));
+}
+```
+
+### Testing
+
+```dart
+import 'package:syzygy_services_flutter/testing.dart';
+
+Future<void> doubles() async {
+  final push = InMemoryPushProvider(token: 'test-token');
+  await push.requestPermission();
+  push.handleNotification({'title': 'Test', 'body': 'body'});
+}
+```
+
+See [Redaction](#redaction) for what the doubles hide.
+`ConsoleAnalyticsProvider` prints nothing in release builds.
+
+## Platform Notes
+
+- Pure Dart: the built-in HTTP transport, WebSocket, file and device services use `dart:io`, so they do not run on the web
+- On the web give `urlConnectivityCheck` and `HttpNetworkClient` your own `HttpTransport`. Browser clients follow redirects themselves, so this package cannot drop headers there
 
 ### APNs (iOS)
 
@@ -317,49 +427,23 @@ Future<void> wireFcm(PushProvider push) async {
 }
 ```
 
-## Device and remote config
+## Contributing
 
-```dart
-Future<void> deviceAndConfig(StorageProvider storage) async {
-  final device = IoDeviceProvider(storage, appVersion: '1.4.0');
-  print(await device.deviceId);
+Contributions are welcome. Please follow the [Syzygy engineering standards](https://github.com/Syzygy-Hub/.github/tree/main/engineering/standards) when submitting pull requests.
 
-  final config = NetworkRemoteConfigProvider(
-    client: HttpNetworkClient(),
-    configUrl: 'https://example.com/config.json',
-    defaults: const {'limit': 10},
-  );
-  await config.fetch();
-  print(config.getInt('limit'));
-}
-```
+## Releases
 
-## Testing
+Releases follow a tag-based flow:
 
-```dart
-import 'package:syzygy_services_flutter/testing.dart';
+1. Create a `release/X.X.X` branch
+2. Bump the version in `syzygy.yml`, `pubspec.yaml` and the README badge and install line, and update `CHANGELOG.md`
+3. Open a PR to `main` and wait for CI to pass
+4. Merge the PR
+5. Push the tag: `git tag X.X.X` and `git push origin X.X.X`
+6. CI validates the tag, publishes to pub.dev and creates the GitHub Release.
 
-Future<void> doubles() async {
-  final push = InMemoryPushProvider(token: 'test-token');
-  await push.requestPermission();
-  push.handleNotification({'title': 'Test', 'body': 'body'});
-}
-```
-
-Sensitive keys (tokens, passwords, cookies, e-mail, user IDs and the like) are
-printed as `<redacted>`. `ConsoleAnalyticsProvider` prints nothing in release
-builds.
-
-## Ecosystem
-
-`syzygy-services-flutter` is the I/O layer of the Syzygy Flutter ecosystem. It depends only on `syzygy_foundation_flutter` from pub.dev and never on syzygy-core. Each module exposes an abstract class (protocol) alongside a concrete implementation, making it easy to swap implementations in tests or production.
-
-| Repository | Layer | Description |
-|------------|-------|-------------|
-| [syzygy-foundation-flutter](https://github.com/Syzygy-Hub/syzygy-foundation-flutter) | Foundation | Primitives, extensions, and base utilities |
-| **syzygy-services-flutter** | **Services** | **Concrete I/O service implementations** |
-| [syzygy-core-flutter](https://github.com/Syzygy-Hub/syzygy-core-flutter) | Core | Business logic and domain layer |
+See the [Syzygy Release Standard](https://github.com/Syzygy-Hub/.github/blob/main/engineering/standards/release-standard.md).
 
 ## License
 
-MIT. Copyright (c) 2026 [Ayush Kumar Sethi](https://github.com/aks5686). See [LICENSE](LICENSE).
+MIT, [Ayush Kumar Sethi](https://github.com/aks5686). See [LICENSE](LICENSE).

@@ -19,15 +19,24 @@ class AuthenticatedNetworkClient implements NetworkClientProtocol {
   final NetworkClientProtocol _base;
   final AuthProvider _auth;
   final List<String> _allowedHosts;
+  final TimeProvider _timeProvider;
   bool _disposed = false;
 
   /// Creates an [AuthenticatedNetworkClient].
+  ///
+  /// [timeProvider] tells whether a token has expired; it defaults to that of a
+  /// [TokenAuthProvider], else the system clock.
   AuthenticatedNetworkClient(
     NetworkClientProtocol base,
     AuthProvider auth,
-    Iterable<String> allowedHosts,
-  )   : _base = base,
+    Iterable<String> allowedHosts, {
+    TimeProvider? timeProvider,
+  })  : _base = base,
         _auth = auth,
+        _timeProvider = timeProvider ??
+            (auth is TokenAuthProvider
+                ? auth.timeProvider
+                : const SystemTimeProvider()),
         _allowedHosts = [for (final h in allowedHosts) h.toLowerCase()];
 
   bool _isAllowed(String url) {
@@ -56,7 +65,8 @@ class AuthenticatedNetworkClient implements NetworkClientProtocol {
     final auth = _auth;
     if (auth is TokenAuthProvider) await auth.restore();
     var token = _auth.state.token;
-    if (_auth.state is Refreshing || (token != null && isTokenExpired(token))) {
+    if (_auth.state is Refreshing ||
+        (token != null && isTokenExpired(token, _timeProvider))) {
       refreshed = true;
       try {
         token = await _auth.refresh();

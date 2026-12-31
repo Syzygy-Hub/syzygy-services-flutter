@@ -7,6 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.5.7] - 2026-12-31
+
+### Changed
+- Requires Foundation 3.5.7.
+- Minimum Dart raised to 3.9.
+
+### Added
+- `ReportedConnectivityProvider`, `PollingConnectivityProvider` and `urlConnectivityCheck`
+- A Foundation `timeProvider` wherever the time is read: token expiry, remote config age, breadcrumbs, screen views and elapsed time in network logs
+- More keys are redacted (and dropped as headers on cross-origin redirects), for example `pin`, `otp`, `private_key` and `cvv`; `key` and `sig` in URL queries
+
+### Fixed
+- `refresh()` refuses an endpoint that is not `https`, `localhost` included; the token is kept
+- `IoDeviceProvider.isSimulator` is true on the iOS simulator and the Android emulator
+- `refresh()` returns after the new token is written, and a rejection after the old one is removed
+- A failed token write is logged without the error's text
+- Redacting long text takes linear time, and gives the same output as the other platforms: `;` also starts a query name, and an empty `#` is kept
+- Error messages given to the logger, and event names, are redacted too
+- A `refresh()` made after a new sign-in does not join a refresh started for the old token
+- Logged text that starts with a URL is first redacted as one URL, so a hidden value with spaces or quotes no longer shows its rest; so is a message after a type name in error text and stack traces
+- An existing `<redacted>` in a URL inside text is left as it is
+- `InMemoryAnalyticsProvider` stores redacted event names, properties and screen names; `InMemoryCrashReporter` and `ConsoleCrashReporter` store redacted crash data, metadata and breadcrumbs
+
+### Documentation
+- What the biometric check does not protect
+
 ## [3.5.0] - 2026-12-25
 
 ### Added
@@ -146,7 +172,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CrashReporter abstract class and console crash logging stub
 - WebSocketProvider abstract class and dart:io WebSocket stub
 
-[Unreleased]: https://github.com/Syzygy-Hub/syzygy-services-flutter/compare/3.5.0...HEAD
+[Unreleased]: https://github.com/Syzygy-Hub/syzygy-services-flutter/compare/3.5.7...HEAD
+[3.5.7]: https://github.com/Syzygy-Hub/syzygy-services-flutter/compare/3.5.0...3.5.7
 [3.5.0]: https://github.com/Syzygy-Hub/syzygy-services-flutter/compare/3.0.0...3.5.0
 [3.0.0]: https://github.com/Syzygy-Hub/syzygy-services-flutter/compare/1.2.0...3.0.0
 [1.2.0]: https://github.com/Syzygy-Hub/syzygy-services-flutter/compare/1.1.0...1.2.0

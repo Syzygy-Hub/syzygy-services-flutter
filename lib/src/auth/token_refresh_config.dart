@@ -13,7 +13,8 @@ enum TokenRequestEncoding {
 /// `client_id` (when set) and [extraParameters]. The response must contain
 /// `access_token`; `refresh_token` and `expires_in` are optional.
 class TokenRefreshConfig {
-  /// Token endpoint URL.
+  /// Token endpoint URL. It must be https: the refresh token is not sent to any
+  /// other address.
   final String endpoint;
 
   /// Sent as `client_id` when set.

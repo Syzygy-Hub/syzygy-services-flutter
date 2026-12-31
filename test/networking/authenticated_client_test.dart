@@ -43,6 +43,8 @@ void main() {
     'authz-allowed': ('https://api.example.com/x', ['api.example.com'], true),
     'authz-other': ('https://evil.test/x', ['api.example.com'], false),
     'authz-http': ('http://api.example.com/x', ['api.example.com'], false),
+    'http to localhost': ('http://localhost:8080/x', ['localhost'], false),
+    'http to 127.0.0.1': ('http://127.0.0.1:8080/x', ['127.0.0.1'], false),
     'authz-wildcard': ('https://example.com/x', ['*.example.com'], false),
     'authz-suffix': ('https://badexample.com/x', ['*.example.com'], false),
     'subdomain': ('https://a.b.Example.com/x', ['*.example.com'], true),

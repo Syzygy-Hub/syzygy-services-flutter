@@ -10,6 +10,8 @@ export 'src/analytics/analytics_provider.dart';
 export 'src/auth/auth_provider.dart';
 export 'src/auth/biometric_authenticator.dart';
 export 'src/auth/token_refresh_config.dart';
+export 'src/connectivity/connectivity_providers.dart';
+export 'src/connectivity/url_connectivity_check.dart';
 export 'src/crashreporting/crash_reporter.dart';
 export 'src/deviceservices/device_provider.dart';
 export 'src/filemanagement/file_provider.dart';

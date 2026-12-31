@@ -9,13 +9,17 @@ const _isRelease = bool.fromEnvironment('dart.vm.product');
 /// sensitive values redacted. It prints nothing in release builds.
 class ConsoleAnalyticsProvider implements ServicesAnalyticsProvider {
   String _sessionId;
+  final TimeProvider _timeProvider;
 
   /// Output sink — defaults to [print].
   final void Function(String) _logger;
 
   /// Creates a [ConsoleAnalyticsProvider] with a random session ID.
-  ConsoleAnalyticsProvider({void Function(String)? logger})
-      : _sessionId = SyzygyID.generate<ConsoleAnalyticsProvider>().rawValue,
+  ConsoleAnalyticsProvider({
+    void Function(String)? logger,
+    TimeProvider timeProvider = const SystemTimeProvider(),
+  })  : _timeProvider = timeProvider,
+        _sessionId = SyzygyID.generate<ConsoleAnalyticsProvider>().rawValue,
         // ignore: avoid_print
         _logger = logger ?? print;
 
@@ -32,7 +36,7 @@ class ConsoleAnalyticsProvider implements ServicesAnalyticsProvider {
       'session_id': AnalyticsValue.string(_sessionId),
       ...event.properties,
     });
-    _log('[Analytics] event=${event.name} props=$properties '
+    _log('[Analytics] event=${redactText(event.name)} props=$properties '
         'ts=${event.timestamp.millisecondsSinceEpoch}');
   }
 
@@ -51,6 +55,7 @@ class ConsoleAnalyticsProvider implements ServicesAnalyticsProvider {
       {Map<String, AnalyticsValue> properties = const {}}) {
     track(AnalyticsEvent(
       name: 'screen_view',
+      timestamp: _timeProvider.now(),
       properties: {
         'screen': AnalyticsValue.string(screenName),
         ...properties,
@@ -61,15 +66,23 @@ class ConsoleAnalyticsProvider implements ServicesAnalyticsProvider {
 
 /// [ServicesAnalyticsProvider] that stores events in memory — useful for
 /// tests.
+///
+/// Event names, properties and screen names are stored redacted. Traits given
+/// to [identify] are stored as they are.
 class InMemoryAnalyticsProvider implements ServicesAnalyticsProvider {
   String _sessionId;
+  final TimeProvider _timeProvider;
   final List<AnalyticsEvent> events = [];
   final Map<String, Map<String, AnalyticsValue>> _userProperties = {};
   final List<String> screenViews = [];
 
   /// Creates an [InMemoryAnalyticsProvider] with an auto-generated session ID.
-  InMemoryAnalyticsProvider()
-      : _sessionId = SyzygyID.generate<InMemoryAnalyticsProvider>().rawValue;
+  ///
+  /// [timeProvider] stamps screen views.
+  InMemoryAnalyticsProvider({
+    TimeProvider timeProvider = const SystemTimeProvider(),
+  })  : _timeProvider = timeProvider,
+        _sessionId = SyzygyID.generate<InMemoryAnalyticsProvider>().rawValue;
 
   @override
   String get sessionId => _sessionId;
@@ -78,10 +91,10 @@ class InMemoryAnalyticsProvider implements ServicesAnalyticsProvider {
   @override
   void track(AnalyticsEvent event) {
     events.add(AnalyticsEvent(
-      name: event.name,
+      name: redactText(event.name),
       properties: {
         'session_id': AnalyticsValue.string(_sessionId),
-        ...event.properties,
+        ...redactValues(event.properties),
       },
       timestamp: event.timestamp,
     ));
@@ -103,9 +116,10 @@ class InMemoryAnalyticsProvider implements ServicesAnalyticsProvider {
   @override
   void trackScreen(String screenName,
       {Map<String, AnalyticsValue> properties = const {}}) {
-    screenViews.add(screenName);
+    screenViews.add(redactText(screenName));
     track(AnalyticsEvent(
       name: 'screen_view',
+      timestamp: _timeProvider.now(),
       properties: {
         'screen': AnalyticsValue.string(screenName),
         ...properties,

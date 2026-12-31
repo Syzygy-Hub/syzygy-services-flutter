@@ -52,6 +52,21 @@ void main() {
     transport = FakeTransport((_) => respond(200, {'access_token': 'a2'}));
   });
 
+  test('the refresh token goes over https only', () async {
+    for (final endpoint in [
+      'http://auth.example.com/token',
+      'http://localhost:8080/token',
+      'http://127.0.0.1:8080/token',
+    ]) {
+      final auth = provider(config: TokenRefreshConfig(endpoint: endpoint))
+        ..authenticate(_token());
+      await expectLater(auth.refresh(), throwsA(isA<TokenRefreshFailedError>()),
+          reason: endpoint);
+      expect(auth.state, isA<Authenticated>());
+    }
+    expect(transport.requests, isEmpty);
+  });
+
   test('refresh-form: POSTs a form-encoded grant', () async {
     final auth = provider()..authenticate(_token());
     await auth.refresh();

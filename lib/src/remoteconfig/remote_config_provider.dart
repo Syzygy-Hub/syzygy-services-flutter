@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:syzygy_foundation_flutter/syzygy_foundation_flutter.dart';
 
 import '../internal/config_values.dart';
+import '../internal/redaction_policy.dart';
 
 /// Abstract contract for remote configuration.
 ///
@@ -54,6 +55,7 @@ class NetworkRemoteConfigProvider
   final int cacheTtlSeconds;
 
   final Map<String, Object?> _defaults;
+  final TimeProvider _timeProvider;
   SyzygyTimestamp? _lastFetchTime;
 
   /// Optional logger. When non-null, fetch failures and recoveries are logged.
@@ -72,7 +74,9 @@ class NetworkRemoteConfigProvider
     this.cacheTtlSeconds = 3600,
     Map<String, Object?> defaults = const {},
     LoggerProtocol? logger,
+    TimeProvider timeProvider = const SystemTimeProvider(),
   })  : _client = client,
+        _timeProvider = timeProvider,
         _defaults = Map.of(defaults),
         _logger = logger {
     values.addAll(_defaults);
@@ -81,7 +85,7 @@ class NetworkRemoteConfigProvider
   bool get _isCacheStale {
     final last = _lastFetchTime;
     if (last == null) return true;
-    final age = DateTime.now().difference(last.toDateTime()).inSeconds;
+    final age = _timeProvider.since(last).inMilliseconds ~/ 1000;
     return age >= cacheTtlSeconds;
   }
 
@@ -109,7 +113,7 @@ class NetworkRemoteConfigProvider
       if (body is Map<String, dynamic>) {
         replaceValues(_defaults, body);
         final wasStale = _lastFetchTime == null;
-        _lastFetchTime = SyzygyTimestamp.now();
+        _lastFetchTime = _timeProvider.now();
         if (!wasStale) {
           _logger?.info('RemoteConfigProvider: fetch recovered');
         }
@@ -117,7 +121,8 @@ class NetworkRemoteConfigProvider
     } catch (e) {
       // Only Syzygy errors are printed: others can include the URL.
       final reason = e is SyzygyError ? e.message : '${e.runtimeType}';
-      _logger?.warning('RemoteConfigProvider: fetch failed — $reason');
+      _logger?.warning(
+          'RemoteConfigProvider: fetch failed — ${redactErrorText(reason)}');
     }
   }
 

@@ -1,4 +1,5 @@
 import 'package:syzygy_foundation_flutter/syzygy_foundation_flutter.dart';
+import 'package:syzygy_services_flutter/src/internal/simulator.dart';
 import 'package:syzygy_services_flutter/syzygy_services_flutter.dart';
 import 'package:syzygy_services_flutter/testing.dart';
 import 'package:test/test.dart';
@@ -53,6 +54,52 @@ void main() {
     test('isSimulator returns false in test environment', () {
       // In a standard dart test environment the simulator env vars are absent.
       expect(device.isSimulator, isFalse);
+    });
+
+    group('isSimulator', () {
+      // Values as seen on iOS 27 and Android 17.
+      const app = 'Containers/Bundle/Application/1CF57B25/Runner.app/Runner';
+      const onSimulator = '/Users/me/Library/Developer/CoreSimulator/Devices/'
+          'CF5922C5/data/$app';
+      const onPhone = '/private/var/containers/Bundle/Application/1CF57B25/'
+          'Runner.app/Runner';
+      const onAndroid = '/system/bin/app_process64';
+
+      bool ios(String executable) => isSimulator(
+          isIOS: true,
+          executable: executable,
+          environment: const {},
+          androidHardware: null);
+      bool android(String? hardware) => isSimulator(
+          isIOS: false,
+          executable: onAndroid,
+          environment: const {'ANDROID_ROOT': '/system'},
+          androidHardware: hardware);
+
+      test('is true on the iOS simulator', () {
+        expect(ios(onSimulator), isTrue);
+      });
+
+      test('is false on an iPhone', () {
+        expect(ios(onPhone), isFalse);
+      });
+
+      test('is true on the Android emulator', () {
+        expect(android('ranchu\n'), isTrue);
+        expect(android('goldfish'), isTrue);
+      });
+
+      test('is false on an Android phone', () {
+        // Pixel, Snapdragon, Exynos and MediaTek hardware names.
+        for (final name in ['tokay', 'qcom', 's5e9945', 'mt6989']) {
+          expect(android('$name\n'), isFalse, reason: name);
+        }
+      });
+
+      test('is false when the hardware name cannot be read', () {
+        expect(android(null), isFalse);
+        expect(android(''), isFalse);
+      });
     });
   });
 }

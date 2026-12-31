@@ -3,6 +3,8 @@ import 'dart:convert';
 
 import 'package:syzygy_foundation_flutter/syzygy_foundation_flutter.dart';
 
+import '../internal/redaction_policy.dart';
+
 /// A push notification, independent of the delivery service.
 class NotificationPayload {
   /// Title, if the notification has one.
@@ -184,7 +186,8 @@ class AdapterPushProvider implements PushProvider {
       // A token registered or removed meanwhile wins.
       if (!_tokenChanged) _token = stored;
     } catch (e) {
-      _logger?.error('PushProvider: could not restore the token', error: e);
+      _logger?.error('PushProvider: could not restore the token',
+          error: redactError(e));
     }
   }
 
@@ -192,7 +195,8 @@ class AdapterPushProvider implements PushProvider {
     final storage = _storage;
     if (storage == null) return;
     _writes = _writes.then((_) => write(storage)).catchError((Object e) {
-      _logger?.error('PushProvider: storage write failed', error: e);
+      _logger?.error('PushProvider: storage write failed',
+          error: redactError(e));
     });
   }
 
@@ -205,7 +209,8 @@ class AdapterPushProvider implements PushProvider {
     try {
       granted = await adapter.requestPermission();
     } catch (e) {
-      _logger?.error('PushProvider: permission request failed', error: e);
+      _logger?.error('PushProvider: permission request failed',
+          error: redactError(e));
       return false;
     }
     if (!granted) return false;
@@ -214,7 +219,8 @@ class AdapterPushProvider implements PushProvider {
       // Skip if unregister() was called while waiting.
       if (token != null && generation == _generation) registerToken(token);
     } catch (e) {
-      _logger?.error('PushProvider: could not get the device token', error: e);
+      _logger?.error('PushProvider: could not get the device token',
+          error: redactError(e));
     }
     return true;
   }
@@ -241,7 +247,7 @@ class AdapterPushProvider implements PushProvider {
     try {
       await _adapter?.unregister();
     } catch (e) {
-      _logger?.error('PushProvider: unregister failed', error: e);
+      _logger?.error('PushProvider: unregister failed', error: redactError(e));
     }
   }
 
@@ -304,7 +310,7 @@ class AdapterPushProvider implements PushProvider {
       try {
         listener(value);
       } catch (e) {
-        _logger?.error('PushProvider: listener failed', error: e);
+        _logger?.error('PushProvider: listener failed', error: redactError(e));
       }
     }
   }

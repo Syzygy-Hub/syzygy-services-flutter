@@ -46,3 +46,6 @@ app.*.symbols
 local.properties
 .swiftpm/
 xcuserdata/
+
+# Local layer switches
+**/pubspec_overrides.yaml

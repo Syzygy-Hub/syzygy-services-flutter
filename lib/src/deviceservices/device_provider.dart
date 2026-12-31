@@ -2,6 +2,9 @@ import 'dart:io';
 
 import 'package:syzygy_foundation_flutter/syzygy_foundation_flutter.dart';
 
+import '../internal/redaction_policy.dart';
+import '../internal/simulator.dart';
+
 const _deviceIdKey =
     StorageKey<String>('syzygy.device.uuid', StringStorageCodec());
 
@@ -19,7 +22,7 @@ abstract class DeviceProvider {
   /// The application's version (e.g. `'1.0.0'`), or `'unknown'`.
   String get appVersion;
 
-  /// Whether the app is running inside a simulator / emulator.
+  /// Whether the app is running in the iOS simulator or the Android emulator.
   bool get isSimulator;
 }
 
@@ -60,7 +63,7 @@ class IoDeviceProvider implements DeviceProvider {
       await _storage.set<String>(id, _deviceIdKey);
     } catch (e) {
       _logger?.error('IoDeviceProvider: could not save the device ID',
-          error: e);
+          error: redactError(e));
     }
     return id;
   }
@@ -71,8 +74,8 @@ class IoDeviceProvider implements DeviceProvider {
   @override
   String get osVersion => Platform.operatingSystemVersion;
 
+  /// On Android the first read starts a short process and waits for it; the
+  /// answer is then kept.
   @override
-  bool get isSimulator =>
-      Platform.environment.containsKey('SIMULATOR_DEVICE_NAME') ||
-      Platform.environment.containsKey('SIMULATOR_UDID');
+  bool get isSimulator => isSimulatorProcess;
 }
